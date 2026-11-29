@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.52] - 2026-11-29
+
+- Built on Glass 0.11.52, in step with it: drawing a theme's previews no longer changes what the player says is on show, so the Themes gallery frames the variant the screen shows and a remote or a browser view showing the player's meter stays on it (the display is this binary); the face unchanged
+
 ## [0.11.51] - 2026-11-29
 
 - Built on Glass 0.11.51, in step with it: a theme's preview in the Themes gallery keeps the theme's own shape, in the middle of its card, where it was stretched to the card's 16 to 9: a theme of 1480x320 or 800x480 looks there as it looks on its screen, on the player, on a remote and in a browser view
