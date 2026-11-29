@@ -424,7 +424,8 @@ impl ThemesView {
             let inner = (m.pad / 2) as i32;
             let (px, py) = (x + inner, y + inner);
             let side = w.saturating_sub(2 * inner as u32);
-            match self.covers.get_box(&item.art_file, side, thumb_h) {
+            // The preview in the theme's own shape, in the middle of its box.
+            match self.covers.get_within(&item.art_file, side, thumb_h) {
                 Some(cover) => {
                     let cx = px + (side as i32 - cover.width as i32) / 2;
                     let cy = py + (thumb_h as i32 - cover.height as i32) / 2;
@@ -719,5 +720,85 @@ mod tests {
             few < inked,
             "without an answer only the header and a word: {few}"
         );
+    }
+
+    #[test]
+    fn a_preview_lies_on_its_card_in_the_themes_own_shape() {
+        let (panel, m) = page();
+        let dir = std::env::temp_dir().join(format!("glass-evo-preview-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        // The preview of a theme of 1480 by 320, one colour all over.
+        let file = dir.join("wide.thumb.png");
+        image::RgbaImage::from_pixel(148, 32, image::Rgba([255, 0, 255, 255]))
+            .save(&file)
+            .unwrap();
+        let mut view = ThemesView::default();
+        let ask = view.open();
+        let serial = val(&ask)["serial"].as_u64().unwrap() as u32;
+        let mut gallery = answer(serial, "", 1);
+        std::sync::Arc::get_mut(gallery.themes.as_mut().unwrap())
+            .unwrap()
+            .items[0]
+            .art_file = file.to_string_lossy().into_owned();
+        let fonts = Fonts::default();
+        let drawn = |view: &mut ThemesView| {
+            let mut frame = Frame {
+                blend: Default::default(),
+                width: 1280,
+                height: 720,
+                rgba: vec![0; 1280 * 720 * 4],
+            };
+            view.draw(
+                &mut frame,
+                &fonts,
+                &gallery,
+                &panel,
+                &m,
+                [235, 235, 240],
+                [120, 170, 255],
+                None,
+                255,
+            );
+            frame
+        };
+        // The picture is read beside the drawing; drawn again once in hand.
+        for _ in 0..500 {
+            drawn(&mut view);
+            if view.covers.ready() == 1 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert_eq!(view.covers.ready(), 1, "the preview was read");
+        let frame = drawn(&mut view);
+        let _ = std::fs::remove_dir_all(&dir);
+        // Where the preview's colour lies on the page.
+        let (mut x0, mut y0, mut x1, mut y1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+        for (i, p) in frame.rgba.chunks(4).enumerate() {
+            if p == [255, 0, 255, 255] {
+                let (x, y) = ((i % 1280) as i32, (i / 1280) as i32);
+                (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            }
+        }
+        assert!(x1 >= x0 && y1 >= y0, "the preview is on the page");
+        let (wide, high) = ((x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+        let (_, _, _, _, thumb_h) = ThemesView::tile_box(&panel, &m);
+        let (x, y, w, _) = view.tiles(&panel, &m, 1)[0];
+        let inner = m.pad / 2;
+        let side = w - 2 * inner;
+        // The card's width and the theme's own height, not the card's.
+        assert_eq!(wide, side, "as wide as its box");
+        assert_eq!(
+            high,
+            (32 * side + 74) / 148,
+            "as high as its own shape says"
+        );
+        assert!(
+            high * 2 < thumb_h,
+            "far lower than the box: {high} in {thumb_h}"
+        );
+        // In the middle of the box, the box's own field above and below.
+        assert_eq!(x0, x + inner as i32);
+        assert_eq!(y0, y + inner as i32 + (thumb_h - high) as i32 / 2);
     }
 }

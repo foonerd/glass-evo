@@ -10,7 +10,8 @@ use crate::icon;
 use crate::lists::{blit_clipped, clock, dimmed, fill_clipped, fitted, Measure, Panel};
 use crate::lucide;
 use overlay::face::{
-    read_art, ui, Browse, BrowseItem, Command, Fonts, Frame, Input, PointerKind, TextStyle,
+    read_art, read_within, ui, Browse, BrowseItem, Command, Fonts, Frame, Input, PointerKind,
+    TextStyle,
 };
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
@@ -74,21 +75,38 @@ struct CoverReading(std::sync::mpsc::Receiver<Option<Frame>>);
 #[cfg(target_arch = "wasm32")]
 struct CoverReading(Option<Frame>);
 
+/// How a picture takes its box: a row's cover fills its square as the
+/// player's engine fills one with album art; a theme's preview lies within
+/// its card in the theme's own shape.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) enum Fit {
+    Filled,
+    Within,
+}
+
+/// A picture read for a box of `w` by `h` the way `fit` says.
+fn read_fitted(path: &Path, w: u32, h: u32, fit: Fit) -> Option<Frame> {
+    match fit {
+        Fit::Filled => read_art(path, w, h, None),
+        Fit::Within => read_within(path, w, h),
+    }
+}
+
 impl CoverReading {
-    /// A cover read into a box of `w` by `h`: a square for a row's cover,
-    /// a theme's own shape for a preview.
+    /// A cover read for a box of `w` by `h`: a row's cover filling its
+    /// square, a theme's preview within its card.
     #[cfg(not(target_arch = "wasm32"))]
-    fn of(path: String, w: u32, h: u32) -> Self {
+    fn of(path: String, w: u32, h: u32, fit: Fit) -> Self {
         let (send, receive) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = send.send(read_art(Path::new(&path), w, h, None));
+            let _ = send.send(read_fitted(Path::new(&path), w, h, fit));
         });
         CoverReading(receive)
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn of(path: String, w: u32, h: u32) -> Self {
-        CoverReading(read_art(Path::new(&path), w, h, None))
+    fn of(path: String, w: u32, h: u32, fit: Fit) -> Self {
+        CoverReading(read_fitted(Path::new(&path), w, h, fit))
     }
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -111,12 +129,12 @@ enum Cover {
     Done(Option<Frame>),
 }
 
-/// The covers read for the rows, by file and box; let go all at once
+/// The covers read for the rows, by file, box and fit; let go all at once
 /// when there are too many. The queue's rows and the themes' gallery share
 /// the kind.
 #[derive(Default)]
 pub(crate) struct Covers {
-    have: HashMap<(String, u32, u32), Cover>,
+    have: HashMap<(String, u32, u32, Fit), Cover>,
 }
 
 /// Lucide's glyphs rastered by name, side and ink, once each; an unknown
@@ -157,22 +175,28 @@ impl Covers {
     /// first ask.
     /// A cover in a square of `size`, as a row wears it.
     pub(crate) fn get(&mut self, file: &str, size: u32) -> Option<&Frame> {
-        self.get_box(file, size, size)
+        self.fitted(file, size, size, Fit::Filled)
     }
 
-    /// A cover in a box of `w` by `h`, as a theme's preview keeps its shape.
-    pub(crate) fn get_box(&mut self, file: &str, w: u32, h: u32) -> Option<&Frame> {
+    /// A picture within a box of `w` by `h` in its own shape, as a theme's
+    /// preview lies on its card: the frame may be narrower or lower than
+    /// the box.
+    pub(crate) fn get_within(&mut self, file: &str, w: u32, h: u32) -> Option<&Frame> {
+        self.fitted(file, w, h, Fit::Within)
+    }
+
+    fn fitted(&mut self, file: &str, w: u32, h: u32, fit: Fit) -> Option<&Frame> {
         if file.is_empty() {
             return None;
         }
         if self.have.len() > COVERS_MOST {
             self.have.clear();
         }
-        let key = (file.to_string(), w, h);
+        let key = (file.to_string(), w, h, fit);
         let slot = self
             .have
             .entry(key)
-            .or_insert_with(|| Cover::Reading(CoverReading::of(file.to_string(), w, h)));
+            .or_insert_with(|| Cover::Reading(CoverReading::of(file.to_string(), w, h, fit)));
         if let Cover::Reading(reading) = slot {
             if let Some(found) = reading.done() {
                 *slot = Cover::Done(found);
