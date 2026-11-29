@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.54] - 2026-11-29
+
+- Built on Glass 0.11.54, in step with it: a remote's own previews of a folder's themes: the drawing no longer ends well without a picture, a drawn picture is put in place over several tries and by copy where a move is refused, and the remote's log names the exact reason where one could not be drawn (the display is this binary); the face unchanged
+
 ## [0.11.53] - 2026-11-29
 
 - Built on Glass 0.11.53, in step with it: on a remote display that keeps a theme of its own, the Themes tile's gallery and the arrows on the themes change that remote and never the player: the one framed as on show is the remote's, a variant or Apply theme sets the remote's own theme, and a folder's themes are listed with previews the remote draws itself; a remote that follows the player is as it was (the display is this binary); the face unchanged
