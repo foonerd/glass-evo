@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.51] - 2026-11-29
+
+- Built on Glass 0.11.51, in step with it: a theme's preview in the Themes gallery keeps the theme's own shape, in the middle of its card, where it was stretched to the card's 16 to 9: a theme of 1480x320 or 800x480 looks there as it looks on its screen, on the player, on a remote and in a browser view
+
 ## [0.11.50] - 2026-11-24
 
 - Built on Glass 0.11.50, in step with it: the movie's decoder goes in from a file where the player cannot fetch it, through the Manager's Install from a file (the Manager is Glass's); the face unchanged
