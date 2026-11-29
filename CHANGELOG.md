@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.57] - 2026-11-29
+
+- Built on Glass 0.11.57, in step with it: the Android app draws the previews of a folder's themes through a starter among its libraries, so the Themes gallery on such a remote shows their pictures, and a preview just drawn reaches its card on a slow device too (the display and the app's project are this build's); the face unchanged
+
 ## [0.11.56] - 2026-11-29
 
 - Built on Glass 0.11.56, in step with it: a spectrum's decibel scale stands in a column of its own beside the bars, never under them, on the player's screen, in a browser view and on a remote, and scale.y names its side, left, right or both (the display and the page module are this build's); the face unchanged
