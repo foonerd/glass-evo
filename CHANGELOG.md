@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.55] - 2026-11-29
+
+- Built on Glass 0.11.55, in step with it: a section of a spectrum theme shows the number of bars its own bins names, on the player's screen, in a browser view and on a remote, and themes keep their look, their numbers made to say what they showed; a remote follows the numbers with a player of this release and never shows more bands than the player's theme is measured in (the display and the page module are this build); the face unchanged
+
 ## [0.11.54] - 2026-11-29
 
 - Built on Glass 0.11.54, in step with it: a remote's own previews of a folder's themes: the drawing no longer ends well without a picture, a drawn picture is put in place over several tries and by copy where a move is refused, and the remote's log names the exact reason where one could not be drawn (the display is this binary); the face unchanged
