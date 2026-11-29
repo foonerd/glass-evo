@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.53] - 2026-11-29
+
+- Built on Glass 0.11.53, in step with it: on a remote display that keeps a theme of its own, the Themes tile's gallery and the arrows on the themes change that remote and never the player: the one framed as on show is the remote's, a variant or Apply theme sets the remote's own theme, and a folder's themes are listed with previews the remote draws itself; a remote that follows the player is as it was (the display is this binary); the face unchanged
+
 ## [0.11.52] - 2026-11-29
 
 - Built on Glass 0.11.52, in step with it: drawing a theme's previews no longer changes what the player says is on show, so the Themes gallery frames the variant the screen shows and a remote or a browser view showing the player's meter stays on it (the display is this binary); the face unchanged
