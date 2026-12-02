@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.62] - 2026-12-02
+
+- Built on Glass 0.11.62, in step with it: a remote's page and report say what its window draws with from the first screen on, where a remote whose status screen had opened the window, as a fresh install does, said 'no window yet' for as long as it ran (the display is this build's); the face unchanged
+
 ## [0.11.61] - 2026-12-02
 
 - Built on Glass 0.11.61, in step with it: an extra for a remote, off unless turned on in its settings page: the Themes gallery's header names how the remote takes its theme (Player, Own, Folder), the one in force lit, and a touch on another changes to it, each way finding the theme it had last; the player is never told (the display and the face are this build's)
