@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.64] - 2026-12-02
+
+- Built on Glass 0.11.64, in step with it: a remote ahead of the release offered, a test release running with the latest older, says so in its Version panel and its report, where it read as running the one offered (the remote's page is this build's); the face unchanged
+
 ## [0.11.63] - 2026-12-02
 
 - Built on Glass 0.11.63, in step with it: the Android app starts on a phone whose Android runs with 16 KB memory pages: SDL is laid out for them as the app's other libraries were, where the app closed as it started there (the app's project is this build's); the face unchanged
