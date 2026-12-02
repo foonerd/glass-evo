@@ -49,7 +49,7 @@ tar xzf glass-evo-<version>-<arch>.tar.gz
 glass-evo-<version>-<arch>/remote/linux/install.sh
 ```
 
-The installer is Glass's own and says which flavour it installed. The bundle takes the standalone's place, and the standalone the bundle's when its archive is installed again: the settings, the cache and the menu entries stay. The remote's settings page (port 5583) then has **The Glass interface**: the Glass interface while glass-evo holds the player's screen (the default; before Glass 0.8.36 this choice read "what the player's screen shows"), the Glass interface always, or the theme alone. The look is the player's: the remote brings it with the theme. The controls need a touch screen or a mouse on the remote; the clock needs neither. The player needs Glass 0.8.20 or later.
+The installer is Glass's own and says which flavour it installed. The bundle takes the standalone's place, and the standalone the bundle's when its archive is installed again: the settings, the cache and the menu entries stay. The remote's settings page (port 5583) then has **The Glass interface**: the Glass interface while glass-evo holds the player's screen (before Glass 0.8.36 this choice read "what the player's screen shows"), the Glass interface always (what a fresh install shows), or the theme alone. A remote that has its settings keeps them through an upgrade. The look is the player's: the remote brings it with the theme. The controls need a touch screen or a mouse on the remote; the clock needs neither. The player needs Glass 0.8.20 or later.
 
 On Windows, unpack `glass-evo-<version>-windows-x64.zip` and run its installer in a PowerShell window, as the user who will run the display:
 
