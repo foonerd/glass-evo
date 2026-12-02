@@ -3728,6 +3728,10 @@ impl Overlay for Face {
             let m = lists::Measure::at(view.scale);
             match self.themes.pointer(kind, x, y, &panel, &m, view.input) {
                 themes::Action::Send(command) => self.pending.push(command),
+                themes::Action::Pick(command) => {
+                    self.pending.push(command);
+                    self.themes.close();
+                }
                 themes::Action::Close => self.themes.close(),
                 themes::Action::Taken => {}
             }
@@ -4611,6 +4615,48 @@ mod tests {
         assert_eq!(sent[0].name, "toggle");
         face.draw(&mut frame, &view(&input, &fonts, 9600));
         assert!(face.presence().visible(), "kept by the touch");
+    }
+
+    #[test]
+    fn a_pick_in_the_gallery_is_sent_and_leaves_the_gallery() {
+        let fonts = Fonts::default();
+        let mut frame = blank();
+        let mut face = Face::new();
+        let mut input = input("stop");
+        face.draw(&mut frame, &view(&input, &fonts, 0));
+        let ask = face.themes.open();
+        let serial = ask.value.as_ref().expect("the ask's value")["serial"]
+            .as_u64()
+            .unwrap() as u32;
+        input.themes = Some(std::sync::Arc::new(overlay::face::Themes {
+            serial,
+            items: vec![overlay::face::ThemeItem {
+                title: "One".into(),
+                folder: "f1".into(),
+                meter: "m1".into(),
+                ..Default::default()
+            }],
+            ..Default::default()
+        }));
+        let (units, shape) = {
+            let theme = &face.tokens(&view(&input, &fonts, 1000)).theme;
+            (theme.measure_bar, theme.lists_shape)
+        };
+        let bar = Bar::measured(1280, 720, 1.0, units);
+        let panel = lists::Panel::place(shape, 1280, 720, bar.h, 1.0);
+        let m = lists::Measure::at(1.0);
+        let (x, y, w, h) = face.themes.tiles(&panel, &m, 1)[0];
+        let (cx, cy) = (x + w as i32 / 2, y + h as i32 / 2);
+        assert!(face.pointer(PointerKind::Down, cx, cy, &view(&input, &fonts, 1000)));
+        assert!(face.pointer(PointerKind::Up, cx, cy, &view(&input, &fonts, 1050)));
+        let sent = face.commands();
+        assert_eq!(sent.len(), 1, "{sent:?}");
+        assert_eq!(sent[0].name, "theme");
+        assert_eq!(
+            sent[0].value,
+            Some(serde_json::json!({ "folder": "f1", "meter": "m1" }))
+        );
+        assert!(!face.themes.open, "the gallery is left with the pick");
     }
 
     #[test]

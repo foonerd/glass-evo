@@ -2,6 +2,7 @@
 //! Manager's own previews, three a row, the one on show marked; a theme
 //! opened shows its variants the same way. Apply theme sets the theme as
 //! the Manager has it; a variant tapped sets the theme to that one alone.
+//! Either is the gallery's last word, and the gallery is left with it.
 //! Previous and Next on the sheet step the themes without the page.
 //! Nothing else is offered: no delete, no cut, no edit. The page asks the
 //! plugin for what it shows, as the browser asks for a location, and
@@ -19,6 +20,10 @@ pub enum Action {
     Taken,
     Close,
     Send(Command),
+    /// A theme or a variant chosen: its word is sent and the gallery is
+    /// left, the choice made. The player's display starts again with it; a
+    /// remote display's face lives on, and shows the theme the same way.
+    Pick(Command),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -139,7 +144,7 @@ impl ThemesView {
     }
 
     /// Each tile's box on the page as scrolled, in the items' order.
-    fn tiles(&self, panel: &Panel, m: &Measure, n: usize) -> Vec<(i32, i32, u32, u32)> {
+    pub(crate) fn tiles(&self, panel: &Panel, m: &Measure, n: usize) -> Vec<(i32, i32, u32, u32)> {
         let (x0, y0, w, h, _) = Self::tile_box(panel, m);
         let scroll = self.page().map(|p| p.scroll).unwrap_or(0.0) as i32;
         let gap = m.pad;
@@ -272,7 +277,7 @@ impl ThemesView {
                     }
                     Some(Press::Apply) => {
                         let folder = self.page().map(|p| p.folder.clone()).unwrap_or_default();
-                        Action::Send(Command::with(
+                        Action::Pick(Command::with(
                             "theme",
                             serde_json::json!({ "folder": folder }),
                         ))
@@ -291,7 +296,7 @@ impl ThemesView {
                             });
                             Action::Send(self.ask(item.folder))
                         } else {
-                            Action::Send(Command::with(
+                            Action::Pick(Command::with(
                                 "theme",
                                 serde_json::json!({ "folder": item.folder, "meter": item.meter }),
                             ))
@@ -592,7 +597,7 @@ mod tests {
         let variants = answer(serial2, "f2", 4);
         // A variant tapped applies that one alone.
         let second = centre(view.tiles(&panel, &m, 4)[1]);
-        let Action::Send(apply) = tap(&mut view, second, &panel, &m, &variants) else {
+        let Action::Pick(apply) = tap(&mut view, second, &panel, &m, &variants) else {
             panic!("a variant tapped applies it");
         };
         assert_eq!(
@@ -604,7 +609,7 @@ mod tests {
             ("theme", &serde_json::json!("f2"), &serde_json::json!("m1"))
         );
         // Apply theme at the header's right end applies the theme as set.
-        let Action::Send(whole) = tap(
+        let Action::Pick(whole) = tap(
             &mut view,
             centre(ThemesView::apply_rect(&panel, &m)),
             &panel,
