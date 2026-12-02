@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.65] - 2026-12-02
+
+- Built on Glass 0.11.65, in step with it: a remote's Status says why the Glass interface is shown or not, by this remote's choice and who holds the player's screen, and what would show it, in the page and in the report; two rows that stood empty say what they wait for (the remote's page is this build's); the face unchanged
+
 ## [0.11.64] - 2026-12-02
 
 - Built on Glass 0.11.64, in step with it: a remote ahead of the release offered, a test release running with the latest older, says so in its Version panel and its report, where it read as running the one offered (the remote's page is this build's); the face unchanged
