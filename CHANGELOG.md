@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.60] - 2026-12-02
+
+- Built on Glass 0.11.60, in step with it: a remote with a theme of its own or from a folder takes the player's other settings as they change, as a remote that follows always did: its interface comes and goes with who holds the player's screen where its settings say so, and the look and a display's settings reach it without a start of its own (the display is this build's); the face unchanged
+
 ## [0.11.59] - 2026-12-02
 
 - Built on Glass 0.11.59, in step with it: a page left open (the queue, the browser, the Themes gallery, Power, Play here) keeps the bar in every frame, where over a still picture, with a bar that leaves on the idle screen, the bar left after six seconds and the page stood open unseen and took touches (the face is this build's; Glass unchanged but for its number)
