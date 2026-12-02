@@ -7,11 +7,17 @@
 //! Nothing else is offered: no delete, no cut, no edit. The page asks the
 //! plugin for what it shows, as the browser asks for a location, and
 //! takes the answer with its serial.
+//!
+//! A remote display may name, in its answer, the ways it takes its theme:
+//! the player's, an own one, a folder's. The gallery's first page then
+//! shows them at the header's right end, the one in force lit, and a touch
+//! on another sends the remote that way's word. An answer that names none,
+//! as every answer of the player's own, shows none.
 
 use crate::browse::{rounded, Covers, Glyphs};
 use crate::lists::{blit_clipped, fill_clipped, fitted};
 use crate::lists::{Measure, Panel};
-use overlay::face::{ui, Command, Fonts, Frame, Input, PointerKind, TextStyle, Themes};
+use overlay::face::{ui, Command, Fonts, Frame, Input, PointerKind, TextStyle, ThemeMode, Themes};
 use std::hash::{Hash, Hasher};
 
 /// What a touch on the page became.
@@ -32,6 +38,8 @@ enum Press {
     Leave,
     Back,
     Apply,
+    /// One of a remote's ways, by its place in the answer.
+    Way(usize),
 }
 
 /// A page of the gallery: the themes (`folder` empty) or one theme's
@@ -108,6 +116,29 @@ impl ThemesView {
     /// The plugin's answer to the page on show, where it has come.
     fn answer<'a>(&self, input: &'a Input) -> Option<&'a Themes> {
         input.themes.as_deref().filter(|t| t.serial == self.serial)
+    }
+
+    /// The ways a remote names for the gallery's first page; none on a
+    /// theme's page, where Apply theme stands in their place, and none
+    /// where the answer names none.
+    fn ways<'a>(&self, input: &'a Input) -> &'a [ThemeMode] {
+        if self.on_theme() {
+            return &[];
+        }
+        self.answer(input).map_or(&[], |t| t.modes.as_slice())
+    }
+
+    /// The ways' boxes at the header's right end, the last at the edge.
+    fn way_rects(panel: &Panel, m: &Measure, n: usize) -> Vec<(i32, i32, u32, u32)> {
+        let (w, h, gap) = (m.cell * 2 / 3, m.header * 2 / 3, m.pad as i32 / 3);
+        let right = panel.x + panel.w as i32 - m.pad as i32 / 2;
+        let y = panel.y + (m.header as i32 - h as i32) / 2;
+        (0..n)
+            .map(|i| {
+                let after = (n - 1 - i) as i32;
+                (right - (after + 1) * w as i32 - after * gap, y, w, h)
+            })
+            .collect()
     }
 
     /// What the gallery draws from, for the face's stamp.
@@ -199,6 +230,15 @@ impl ThemesView {
                 return Some(Press::Apply);
             }
         }
+        // A way that can be chosen and is not the one in force; a touch on
+        // any other is taken and does nothing.
+        let ways = self.ways(input);
+        if let Some(i) = Self::way_rects(panel, m, ways.len())
+            .into_iter()
+            .position(|rect| Self::within(rect, x, y))
+        {
+            return (ways[i].open && !ways[i].on).then_some(Press::Way(i));
+        }
         if y < panel.y + m.header as i32 {
             return None;
         }
@@ -282,6 +322,13 @@ impl ThemesView {
                             serde_json::json!({ "folder": folder }),
                         ))
                     }
+                    Some(Press::Way(i)) => match self.ways(input).get(i) {
+                        Some(way) => Action::Send(Command::with(
+                            "theme",
+                            serde_json::json!({ "mode": way.id }),
+                        )),
+                        None => Action::Taken,
+                    },
                     Some(Press::Tile(i)) => {
                         let Some(item) = self.answer(input).and_then(|t| t.items.get(i)).cloned()
                         else {
@@ -372,6 +419,51 @@ impl ThemesView {
         let hy = panel.y + (m.header as i32 - m.title as i32 * 13 / 10) / 2;
         if let Some(line) = ui::line(fonts, TextStyle::Bold, m.title * 13 / 10, ink, title) {
             ui::blit(frame, &line, title_x, hy, alpha);
+        }
+        // A remote's ways: the one in force lit and bold, one under a
+        // finger washed, one that cannot be chosen dim and bare.
+        let ways = self.ways(input);
+        for (i, (way, (x, y, w, h))) in ways
+            .iter()
+            .zip(Self::way_rects(panel, m, ways.len()))
+            .enumerate()
+        {
+            let wash = if way.on {
+                alpha / 3
+            } else if self.pressed == Some(Press::Way(i)) {
+                alpha / 4
+            } else if way.open {
+                alpha / 10
+            } else {
+                0
+            };
+            if wash > 0 {
+                rounded(
+                    frame,
+                    x,
+                    y,
+                    w,
+                    h,
+                    m.pad / 3,
+                    [accent[0], accent[1], accent[2], wash],
+                    clip,
+                );
+            }
+            let (style, colour) = match (way.on, way.open) {
+                (true, _) => (TextStyle::Bold, ink),
+                (false, true) => (TextStyle::Regular, ink),
+                (false, false) => (TextStyle::Regular, dim),
+            };
+            let room = w.saturating_sub(m.pad / 2);
+            if let Some(line) = fitted(fonts, style, m.title, colour, &way.title, room) {
+                ui::blit(
+                    frame,
+                    &line,
+                    x + (w as i32 - line.width as i32) / 2,
+                    y + (h as i32 - line.height as i32) / 2,
+                    alpha,
+                );
+            }
         }
         // The body: the tiles, clipped under the header.
         let body = (
@@ -545,9 +637,29 @@ mod tests {
                 folder: folder.to_string(),
                 items,
                 serial,
+                modes: Vec::new(),
             })),
             ..Default::default()
         }
+    }
+
+    /// The gallery's answer of a remote that names its ways: the player's
+    /// in force, an own one to choose, no folder to take a theme from.
+    fn with_ways(mut input: Input) -> Input {
+        let way = |id: &str, title: &str, on: bool, open: bool| ThemeMode {
+            id: id.into(),
+            title: title.into(),
+            on,
+            open,
+        };
+        std::sync::Arc::get_mut(input.themes.as_mut().unwrap())
+            .unwrap()
+            .modes = vec![
+            way("follow", "Player", true, true),
+            way("own", "Own", false, true),
+            way("local", "Folder", false, false),
+        ];
+        input
     }
 
     fn tap(
@@ -725,6 +837,123 @@ mod tests {
             few < inked,
             "without an answer only the header and a word: {few}"
         );
+    }
+
+    #[test]
+    fn a_remotes_ways_stand_in_the_gallerys_header_and_a_touch_names_one() {
+        let (panel, m) = page();
+        let mut view = ThemesView::default();
+        let ask = view.open();
+        let serial = val(&ask)["serial"].as_u64().unwrap() as u32;
+        let boxes = ThemesView::way_rects(&panel, &m, 3);
+        assert!(
+            boxes.windows(2).all(|w| w[0].0 + w[0].2 as i32 <= w[1].0)
+                && boxes[2].0 + boxes[2].2 as i32 <= panel.x + panel.w as i32,
+            "side by side, the last within the header's right end: {boxes:?}"
+        );
+        // An answer that names no way, as the player's own: the header's
+        // right end takes a touch and nothing is sent.
+        let plain = answer(serial, "", 6);
+        for rect in &boxes {
+            assert_eq!(
+                tap(&mut view, centre(*rect), &panel, &m, &plain),
+                Action::Taken
+            );
+        }
+        // A remote's answer: a touch on a way that can be chosen names it.
+        let remote = with_ways(answer(serial, "", 6));
+        let Action::Send(word) = tap(&mut view, centre(boxes[1]), &panel, &m, &remote) else {
+            panic!("a touch on Own sends its word");
+        };
+        assert_eq!(word.name, "theme");
+        assert_eq!(val(&word), &serde_json::json!({ "mode": "own" }));
+        assert!(view.open && !view.on_theme(), "the gallery stays as it is");
+        // The one in force, and one that cannot be chosen, do nothing.
+        assert_eq!(
+            tap(&mut view, centre(boxes[0]), &panel, &m, &remote),
+            Action::Taken
+        );
+        assert_eq!(
+            tap(&mut view, centre(boxes[2]), &panel, &m, &remote),
+            Action::Taken
+        );
+        // Drawn: the header's right end is bare without ways, and with
+        // them the one in force is washed in the accent, the others not.
+        let fonts = Fonts::default();
+        let drawn = |view: &mut ThemesView, input: &Input| {
+            let mut frame = Frame {
+                blend: Default::default(),
+                width: 1280,
+                height: 720,
+                rgba: vec![0; 1280 * 720 * 4],
+            };
+            view.draw(
+                &mut frame,
+                &fonts,
+                input,
+                &panel,
+                &m,
+                [235, 235, 240],
+                [120, 170, 255],
+                None,
+                255,
+            );
+            frame
+        };
+        let inked = |frame: &Frame, (x, y, w, h): (i32, i32, u32, u32)| {
+            let mut n = 0;
+            for row in y..y + h as i32 {
+                for col in x..x + w as i32 {
+                    if frame.rgba[(row as usize * 1280 + col as usize) * 4 + 3] > 0 {
+                        n += 1;
+                    }
+                }
+            }
+            n
+        };
+        let bare = drawn(&mut view, &plain);
+        assert!(
+            boxes.iter().all(|r| inked(&bare, *r) == 0),
+            "no way, no label"
+        );
+        let shown = drawn(&mut view, &remote);
+        let (lit, open, shut) = (
+            inked(&shown, boxes[0]),
+            inked(&shown, boxes[1]),
+            inked(&shown, boxes[2]),
+        );
+        let whole = (boxes[0].2 * boxes[0].3) as usize;
+        assert!(
+            lit > whole * 9 / 10 && open > whole * 9 / 10,
+            "{lit} {open} of {whole}"
+        );
+        // The test's fonts draw no word: a way that cannot be chosen has
+        // its word alone, so nothing of a box is there.
+        assert!(shut < whole / 2, "no box: {shut} of {whole}");
+        let alpha_at = |frame: &Frame, (x, y, _, _): (i32, i32, u32, u32)| {
+            frame.rgba[((y + 3) as usize * 1280 + (x + 12) as usize) * 4 + 3]
+        };
+        assert!(
+            alpha_at(&shown, boxes[0]) > alpha_at(&shown, boxes[1]),
+            "the one in force is lit beside the others"
+        );
+        // On a theme's page Apply theme stands there and no way is offered.
+        let third = centre(view.tiles(&panel, &m, 6)[2]);
+        let Action::Send(ask2) = tap(&mut view, third, &panel, &m, &remote) else {
+            panic!("a theme tapped asks for its variants");
+        };
+        let serial2 = val(&ask2)["serial"].as_u64().unwrap() as u32;
+        let variants = with_ways(answer(serial2, "f2", 4));
+        let Action::Pick(whole) = tap(
+            &mut view,
+            centre(ThemesView::apply_rect(&panel, &m)),
+            &panel,
+            &m,
+            &variants,
+        ) else {
+            panic!("apply theme");
+        };
+        assert_eq!(val(&whole), &serde_json::json!({ "folder": "f2" }));
     }
 
     #[test]
