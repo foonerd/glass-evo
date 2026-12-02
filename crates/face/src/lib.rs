@@ -2927,6 +2927,18 @@ impl Face {
         // not come up for it, and the clock does not show.
         let playing = self.playing.settle(now, meta);
         let idle_leaves = self.tokens(view).theme.buttons_idle_leaves;
+        // A page that stands open keeps the bar, drawn again or not: over
+        // a picture that stands still the face is not drawn again, and the
+        // bar would leave from under a page that then stood open unseen
+        // and took every touch.
+        if self.queue.open
+            || self.browse.open
+            || self.themes.open
+            || self.power.open
+            || self.play_here.open
+        {
+            self.presence.kept(now);
+        }
         self.presence.tick(now, playing, idle_leaves);
         // The Power page: how the look asks and what the player offers,
         // and a hold that ran out is the action, once.
@@ -3383,7 +3395,6 @@ impl Overlay for Face {
                     leave,
                     alpha,
                 );
-                self.presence.kept(view.now_ms);
             }
             // The Power page, as the queue: over the theme and under the
             // bar, in the shape the look names, its way out by the shape.
@@ -3417,7 +3428,6 @@ impl Overlay for Face {
                     alpha,
                     view.now_ms,
                 );
-                self.presence.kept(view.now_ms);
             }
             // The Play here page, as the Power page: the device's own volume.
             if self.play_here.open {
@@ -3449,7 +3459,6 @@ impl Overlay for Face {
                     leave,
                     alpha,
                 );
-                self.presence.kept(view.now_ms);
             }
             // The queue over the theme and under the bar, in the shape the
             // look names; the bar stays while it is open.
@@ -3484,7 +3493,6 @@ impl Overlay for Face {
                     leave,
                     alpha,
                 );
-                self.presence.kept(view.now_ms);
             }
             // The browser, as the queue: over the theme and under the bar,
             // its way out by the shape, its way back a chevron.
@@ -3520,7 +3528,6 @@ impl Overlay for Face {
                     Some(back),
                     alpha,
                 );
-                self.presence.kept(view.now_ms);
             }
             let button_alpha = share(theme.buttons_opacity, alpha);
             // The bar: glass over the picture, frosted where that is on.
@@ -4657,6 +4664,38 @@ mod tests {
             Some(serde_json::json!({ "folder": "f1", "meter": "m1" }))
         );
         assert!(!face.themes.open, "the gallery is left with the pick");
+    }
+
+    #[test]
+    fn a_page_that_stands_open_keeps_the_bar_while_nothing_is_drawn_again() {
+        // Nothing plays, the look's bar leaves on the idle screen and the
+        // idle screen shows no clock: nothing on the picture changes, so
+        // the display asks what the face covers and has it draw no more.
+        let input = input("stop");
+        let fonts = Fonts::default();
+        let look = settings(&[("buttons.idle", "leave"), ("clock.show", "off")]);
+        let at = |now_ms| View {
+            settings: &look,
+            ..view(&input, &fonts, now_ms)
+        };
+        let mut frame = blank();
+        let mut face = Face::new();
+        face.draw(&mut frame, &at(0));
+        face.draw(&mut frame, &at(3000));
+        assert!(!face.presence().visible(), "the bar left the idle screen");
+        face.pointer(PointerKind::Down, 384, 300, &at(3000));
+        face.pointer(PointerKind::Up, 384, 300, &at(3050));
+        assert!(face.presence().visible(), "a touch brought it");
+        // The gallery opened, as the Themes tile opens it, and drawn once.
+        let _ = face.themes.open();
+        face.draw(&mut frame, &at(3300));
+        for now in (3400..23_000).step_by(100) {
+            face.covers(&at(now));
+        }
+        assert!(
+            face.presence().visible() && face.presence().alpha(23_000) == 255,
+            "twenty seconds on with no touch the gallery stands, and the bar with it"
+        );
     }
 
     #[test]
