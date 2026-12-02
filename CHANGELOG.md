@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.68] - 2026-12-02
+
+- Built on Glass 0.11.68, in step with it: a fresh install of the remote with the Glass interface shows it always, whoever holds the player's screen, where it followed the player's screen and showed the theme alone under a kiosk; a remote that has its settings keeps them (the remote's display and page are this build's); the README says what a fresh install shows; the face unchanged
+
 ## [0.11.67] - 2026-12-02
 
 - Built on Glass 0.11.67, in step with it: a remote's Status no longer keeps the Controls word of an earlier session beside an interface that is not shown, and The movie's row says none where it stood empty (the remote's page and display are this build's); the face unchanged
