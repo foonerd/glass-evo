@@ -104,7 +104,27 @@ for abi in $ABIS; do targets="$targets -t $abi"; done
 cargo ndk $targets -P "$PLATFORM" -o "$JNI_LIBS" build --release --locked -p glass-evo-android
 
 echo "ship-android: the app"
-(cd "$WORK/project" && gradle --quiet --no-daemon assembleRelease)
+# Gradle fetches the Android build's own tools from the package
+# repositories, and those fail a build machine now and then for some
+# minutes, naming packages that are there as not found. Such a failure is
+# tried again, three times at most and a minute apart; what a try fetched
+# is kept, so the next asks for the rest. Any other failure ends the build
+# at once.
+gradle_log=$(mktemp)
+gradle_try=1
+until (cd "$WORK/project" && gradle --quiet --no-daemon assembleRelease) > "$gradle_log" 2>&1; do
+    cat "$gradle_log" >&2
+    if [ "$gradle_try" -ge 3 ] || ! grep -q -E "Could not resolve|Could not find|Could not GET|Could not HEAD|timed out" "$gradle_log"; then
+        rm -f "$gradle_log"
+        echo "ship-android: gradle failed" >&2
+        exit 1
+    fi
+    echo "ship-android: the package repositories failed gradle (try $gradle_try of 3); again in a minute" >&2
+    gradle_try=$((gradle_try + 1))
+    sleep 60
+done
+cat "$gradle_log"
+rm -f "$gradle_log"
 unsigned=$(ls "$APP"/build/outputs/apk/release/*.apk | head -n1)
 [ -f "$unsigned" ] || { echo "ship-android: Gradle produced no apk" >&2; exit 1; }
 
