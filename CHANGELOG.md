@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.58] - 2026-12-02
+
+- Built on Glass 0.11.58, in step with it: after a remote starts its session again its bar and its Themes gallery are where they were, the gallery answered again by itself, and a theme or a variant picked leaves the gallery by the face's own rule, on the player's screen and on a remote alike (the display and the face are this build's)
+
 ## [0.11.57] - 2026-11-29
 
 - Built on Glass 0.11.57, in step with it: the Android app draws the previews of a folder's themes through a starter among its libraries, so the Themes gallery on such a remote shows their pictures, and a preview just drawn reaches its card on a slow device too (the display and the app's project are this build's); the face unchanged
