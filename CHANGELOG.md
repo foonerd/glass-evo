@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.66] - 2026-12-02
+
+- Built on Glass 0.11.66, in step with it: a remote on an X server with no window manager says in its Status, its log and its report that its full screen did not take, and names the two ways out (the remote's page and display are this build's); the Android build takes Glass's mirror of Maven Central with the pin; the face unchanged
+
 ## [0.11.65] - 2026-12-02
 
 - Built on Glass 0.11.65, in step with it: a remote's Status says why the Glass interface is shown or not, by this remote's choice and who holds the player's screen, and what would show it, in the page and in the report; two rows that stood empty say what they wait for (the remote's page is this build's); the face unchanged
