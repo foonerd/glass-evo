@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.70] - 2026-12-03
+
+- Built on Glass 0.11.70, in step with it: every target the bundle ships is linted with warnings denied before it is built, as Glass's are, and the code Glass brings builds without a warning on each; nothing a user meets changes.
+
 ## [0.11.69] - 2026-12-03
 
 - Built on Glass 0.11.69, in step with it: the forecast comes within seconds of the network after a cold start, where one ask made before the address was leased left the idle screen without it for five minutes (the plugin's own keeper, whose forecast this face shows); the face unchanged
