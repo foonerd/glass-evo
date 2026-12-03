@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.69] - 2026-12-03
+
+- Built on Glass 0.11.69, in step with it: the forecast comes within seconds of the network after a cold start, where one ask made before the address was leased left the idle screen without it for five minutes (the plugin's own keeper, whose forecast this face shows); the face unchanged
+
 ## [0.11.68] - 2026-12-02
 
 - Built on Glass 0.11.68, in step with it: a fresh install of the remote with the Glass interface shows it always, whoever holds the player's screen, where it followed the player's screen and showed the theme alone under a kiosk; a remote that has its settings keeps them (the remote's display and page are this build's); the README says what a fresh install shows; the face unchanged
