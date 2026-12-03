@@ -45,6 +45,17 @@ command -v cargo-ndk >/dev/null 2>&1 || cargo ndk --version >/dev/null 2>&1 || {
 command -v gradle >/dev/null 2>&1 || { echo "ship-android: gradle is missing" >&2; exit 1; }
 export ANDROID_NDK_HOME=$NDK
 
+# The lints of scripts/check.sh, warnings denied, for what a cfg gives to
+# Android alone, on every ABI the app ships: the host's pass never compiles
+# it, so a warning there is refused here. `scripts/ship-android.sh lint`
+# stops after them: a release is held to this pass before its tag.
+echo "ship-android: lints for $ABIS"
+lints=""
+for abi in $ABIS; do lints="$lints -t $abi"; done
+# shellcheck disable=SC2086
+cargo ndk $lints -P "$PLATFORM" clippy --locked -p glass-evo-android -- -D warnings
+[ "${1:-}" != lint ] || exit 0
+
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 # The Glass this face is built on: where its app project is, and its version.
 GLASS=$(cargo metadata --format-version 1 --locked | node -e '

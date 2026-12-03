@@ -71,6 +71,8 @@ scripts/check.sh
 
 runs formatting, lints with warnings denied, the tests and the documentation, as CI does.
 
+The host's lints never compile what a `cfg` gives to another target, so each ship script lints its own targets first, with warnings denied, and builds nothing where one warns: `scripts/ship.sh` the two ARM targets, `scripts/ship-windows.sh` the Windows target, `scripts/ship-android.sh` the three Android ABIs. With `lint` as its argument a script stops after that pass.
+
 ## Licence
 
 MIT; see `LICENSE`.

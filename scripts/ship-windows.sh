@@ -24,6 +24,14 @@ command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || {
   exit 1
 }
 
+# The lints of scripts/check.sh, warnings denied, for what a cfg gives to
+# Windows alone: the host's pass never compiles it, so a warning there is
+# refused here. `scripts/ship-windows.sh lint` stops after them: a release
+# is held to this pass before its tag.
+echo "ship-windows: lints ($TRIPLE)"
+cargo clippy --locked --target "$TRIPLE" -p glass-evo -- -D warnings
+[ "${1:-}" != lint ] || exit 0
+
 if [ ! -e "$SDL_DIR/bin/SDL2.dll" ]; then
   mkdir -p "$TARGET_DIR/sysroot/windows"
   tarball=$TARGET_DIR/sysroot/windows/SDL2-devel-$SDL_VERSION-mingw.tar.gz

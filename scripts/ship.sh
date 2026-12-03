@@ -10,6 +10,17 @@ ROOT=$(CDPATH= cd -- "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 unset CARGO_TARGET_DIR
 
+# The lints of scripts/check.sh, warnings denied, for the two ARM targets.
+# The host's pass never compiles what a cfg gives to another target, so a
+# warning there is refused here, before anything is built for a player.
+# `scripts/ship.sh lint` stops after them: a release is held to this pass
+# before its tag.
+for triple in armv7-unknown-linux-gnueabihf aarch64-unknown-linux-gnu; do
+  echo "ship: lints ($triple)"
+  cargo clippy --locked --target "$triple" -p glass-evo -- -D warnings
+done
+[ "${1:-}" != lint ] || exit 0
+
 # A library from Debian bookworm into the sysroot, held against the digest
 # Debian's index gives for it, and a link the linker finds under its plain
 # name. Looked for with -e, which follows links: a
