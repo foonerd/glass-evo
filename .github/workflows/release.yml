@@ -38,6 +38,11 @@ jobs:
     name: cross builds and the component
     runs-on: ubuntu-24.04
     container: ghcr.io/foonerd/glass-builder@sha256:1d6d085cbf23ff53628402be14e87a5ffe996416894684e596956143365800da
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain
@@ -70,6 +75,11 @@ jobs:
     name: windows cross build, the remote's bundle laid out
     runs-on: ubuntu-24.04
     container: ghcr.io/foonerd/glass-builder@sha256:1d6d085cbf23ff53628402be14e87a5ffe996416894684e596956143365800da
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain && rustup target add x86_64-pc-windows-gnu
@@ -92,6 +102,11 @@ jobs:
   android:
     name: android build
     runs-on: ubuntu-24.04
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain && rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
@@ -165,7 +180,11 @@ jobs:
       - name: Sign the Windows display and the installer
         if: ${{ vars.TRUSTED_SIGNING_ACCOUNT != '' }}
         run: scripts/sign-windows.sh
+        # This job's token may write: it is given to this step alone, which
+        # downloads the signing tool, for the API's questions where a
+        # release's download address does not deliver (scripts/fetch.sh).
         env:
+          GH_TOKEN: ${{ github.token }}
           TRUSTED_SIGNING_ENDPOINT: ${{ vars.TRUSTED_SIGNING_ENDPOINT }}
           TRUSTED_SIGNING_ACCOUNT: ${{ vars.TRUSTED_SIGNING_ACCOUNT }}
           TRUSTED_SIGNING_PROFILE: ${{ vars.TRUSTED_SIGNING_PROFILE }}

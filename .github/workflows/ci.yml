@@ -35,6 +35,11 @@ jobs:
     name: cross builds and the component
     runs-on: ubuntu-24.04
     container: ghcr.io/foonerd/glass-builder@sha256:1d6d085cbf23ff53628402be14e87a5ffe996416894684e596956143365800da
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain
@@ -68,6 +73,11 @@ jobs:
     name: windows cross build
     runs-on: ubuntu-24.04
     container: ghcr.io/foonerd/glass-builder@sha256:1d6d085cbf23ff53628402be14e87a5ffe996416894684e596956143365800da
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain && rustup target add x86_64-pc-windows-gnu
@@ -87,6 +97,11 @@ jobs:
     if: github.ref == 'refs/heads/main'
     name: android build
     runs-on: ubuntu-24.04
+    # Where a release's download address does not deliver, the build's
+    # downloads ask GitHub's API for the same file (scripts/fetch.sh), with
+    # this job's own token, which reads only.
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install && rustup show active-toolchain && rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
@@ -102,3 +117,18 @@ jobs:
       # The script finds the NDK under the runner's ANDROID_HOME itself; the
       # apk of a CI build carries a throwaway key.
       - run: scripts/ship-android.sh
+
+  # Where a release's download address does not deliver, the build's
+  # downloads ask GitHub's API for the same file. That way is taken only
+  # while GitHub's download path is down, so this job takes it at every
+  # push, with the address closed to curl: a break shows here and not on
+  # that day.
+  fetch:
+    name: the download's way through GitHub's API
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: scripts/fetch-check.sh
