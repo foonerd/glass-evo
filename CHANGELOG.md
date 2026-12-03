@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.71] - 2026-12-03
+
+- Built on Glass 0.11.71, in step with it: a build's download asks GitHub's API for a release file that does not arrive by its download address, as Glass's does, and CI takes that way at every push; nothing a user meets changes
+
 ## [0.11.70] - 2026-12-03
 
 - Built on Glass 0.11.70, in step with it: every target the bundle ships is linted with warnings denied before it is built, as Glass's are, and the code Glass brings builds without a warning on each; nothing a user meets changes.
