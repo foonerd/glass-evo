@@ -16,7 +16,7 @@
 use overlay::face::{
     blur, fit_art, host_picture_from, is_file, read_art, read_covering, read_frames,
     read_to_string, sky_of, ui, Command, Fonts, Frame, Metadata, PictureLine, PointerKind, Sky,
-    TextStyle, Weather,
+    TextStyle, Weather, PLAYER_PAGE,
 };
 use overlay::{Cover, Overlay, View};
 
@@ -197,11 +197,14 @@ pub enum Tile {
     /// with the device's own volume on a page. Only where the host can
     /// play it and the player serves it (`play_here_shown`).
     PlayHere,
+    /// The player's own page in the browser of the machine that draws the
+    /// face. Only where the host offers it (`player_page_shown`).
+    PlayerPage,
 }
 
-/// The sheet's tiles in their order: the modes on the first row, the
-/// places on the second.
-const TILES: [Tile; 12] = [
+/// Every tile a sheet can hold: the rows' own in their order, then the one
+/// of the column a host adds.
+const TILES: [Tile; 13] = [
     Tile::ArrowPrev,
     Tile::ArrowNext,
     Tile::Themes,
@@ -214,6 +217,7 @@ const TILES: [Tile; 12] = [
     Tile::Browse,
     Tile::Queue,
     Tile::Search,
+    Tile::PlayerPage,
 ];
 /// The sheet's rows: the arrows (on the theme's meters, or on the themes)
 /// and the themes' gallery at the top with the player's power beside them, the player's modes under them with Play here beside mute (its
@@ -224,6 +228,20 @@ const TILE_ROWS: [&[Tile]; 3] = [
     &[Tile::Repeat, Tile::Random, Tile::Mute, Tile::PlayHere],
     &[Tile::Favourite, Tile::Browse, Tile::Queue, Tile::Search],
 ];
+
+/// The column the sheet gains at its left where the host offers the
+/// player's own page: the page's tile at its top, beside the row of the
+/// screen and the machine (the arrows, the themes, the power), the cells
+/// under it empty. Every other tile stands where it stands without the
+/// column.
+const PAGE_COLUMN: [Option<Tile>; 3] = [Some(Tile::PlayerPage), None, None];
+
+/// Whether the sheet offers the player's own page: the host's word alone
+/// (a remote display whose settings turn that extra on; the player's own
+/// screen and a page in a browser never say it).
+pub fn player_page_shown(view: &View) -> bool {
+    view.input.player_page
+}
 
 /// Whether the sheet offers Play here: the host can play the sound (a
 /// page in a browser, a remote display with an audio output; the player's
@@ -357,12 +375,14 @@ impl Bar {
     }
 
     /// The sheet More opens: a grid of tiles with words, each the width
-    /// of a button and a little taller, in two rows standing on the bar
-    /// at its right end.
-    pub fn sheet(&self) -> Sheet {
+    /// of a button and a little taller, in rows standing on the bar at its
+    /// right end. With `page`, the host's word that it offers the player's
+    /// own page, the grid has one column more at its left.
+    pub fn sheet(&self, page: bool) -> Sheet {
         let tw = self.slot_width();
         let th = self.h * 11 / 9;
-        let cols = TILE_ROWS.iter().map(|row| row.len()).max().unwrap_or(1);
+        let lead = usize::from(page);
+        let cols = lead + TILE_ROWS.iter().map(|row| row.len()).max().unwrap_or(1);
         let rows = TILE_ROWS.len();
         let w = tw * cols as u32;
         let h = th * rows as u32;
@@ -372,6 +392,7 @@ impl Bar {
             w,
             h,
             cols,
+            lead,
             tw,
             th,
         }
@@ -386,29 +407,52 @@ pub struct Sheet {
     pub w: u32,
     pub h: u32,
     pub cols: usize,
+    /// The columns before the rows' own: the one of the player's page
+    /// where the host offers it, else none.
+    pub lead: usize,
     pub tw: u32,
     pub th: u32,
 }
 
 impl Sheet {
+    /// The tile a cell holds, if it holds one.
+    fn cell(&self, row: usize, col: usize) -> Option<Tile> {
+        match col.checked_sub(self.lead) {
+            None => PAGE_COLUMN.get(row).copied().flatten(),
+            Some(col) => TILE_ROWS.get(row).and_then(|tiles| tiles.get(col)).copied(),
+        }
+    }
+
+    /// Every tile of the sheet with the number of its cell, row by row.
+    pub fn tiles(self) -> impl Iterator<Item = (usize, Tile)> {
+        (0..TILE_ROWS.len()).flat_map(move |row| {
+            (0..self.cols).filter_map(move |col| {
+                self.cell(row, col)
+                    .map(|tile| (row * self.cols + col, tile))
+            })
+        })
+    }
+
+    /// Whether a point is on the sheet: on a tile, or on a cell that holds
+    /// none.
+    pub fn holds(&self, x: i32, y: i32) -> bool {
+        self.w > 0
+            && self.tw > 0
+            && self.th > 0
+            && y >= self.y
+            && y < self.y + self.h as i32
+            && x >= self.x
+            && x < self.x + self.w as i32
+    }
+
     /// The tile under a point, if the point is on one.
     pub fn tile_at(&self, x: i32, y: i32) -> Option<Tile> {
-        if self.w == 0
-            || self.tw == 0
-            || self.th == 0
-            || y < self.y
-            || y >= self.y + self.h as i32
-            || x < self.x
-            || x >= self.x + self.w as i32
-        {
+        if !self.holds(x, y) {
             return None;
         }
         let col = ((x - self.x) as u32 / self.tw) as usize;
         let row = ((y - self.y) as u32 / self.th) as usize;
-        TILE_ROWS
-            .get(row)
-            .and_then(|tiles| tiles.get(col.min(self.cols - 1)))
-            .copied()
+        self.cell(row, col.min(self.cols - 1))
     }
 
     /// A tile's rectangle: x, y, width, height.
@@ -469,10 +513,15 @@ pub fn mute_command(muted: bool) -> Command {
 /// the player's `theme` with `previous` or `next`.
 pub fn tile_command(tile: Tile, meta: &Metadata, arrows: Arrows) -> Option<Command> {
     Some(match tile {
-        // The places open their views; they send the player nothing.
-        Tile::Queue | Tile::Browse | Tile::Search | Tile::Power | Tile::Themes | Tile::PlayHere => {
-            return None
-        }
+        // The places open their views; they send the player nothing. The
+        // player's page is the host's to open, on a word of its own.
+        Tile::Queue
+        | Tile::Browse
+        | Tile::Search
+        | Tile::Power
+        | Tile::Themes
+        | Tile::PlayHere
+        | Tile::PlayerPage => return None,
         Tile::ArrowPrev => match arrows {
             Arrows::Meters => Command::new("meter.previous"),
             Arrows::Themes => Command::with("theme", serde_json::json!("previous")),
@@ -506,7 +555,8 @@ pub fn tile_lit(tile: Tile, meta: &Metadata, play_here_on: bool) -> bool {
         | Tile::Power
         | Tile::ArrowPrev
         | Tile::ArrowNext
-        | Tile::Themes => false,
+        | Tile::Themes
+        | Tile::PlayerPage => false,
         Tile::Repeat => meta.repeat,
         Tile::Random => meta.random,
         Tile::Mute => meta.mute,
@@ -547,6 +597,7 @@ pub fn tile_icon(tile: Tile, meta: &Metadata) -> Icon {
         Tile::ArrowNext => Icon::Right,
         Tile::Themes => Icon::Themes,
         Tile::PlayHere => Icon::Headphones,
+        Tile::PlayerPage => Icon::Globe,
     }
 }
 
@@ -555,6 +606,7 @@ pub fn tile_label(tile: Tile, meta: &Metadata, play_here_on: bool, arrows: Arrow
     match tile {
         Tile::PlayHere if play_here_on => "Playing here",
         Tile::PlayHere => "Play here",
+        Tile::PlayerPage => "Volumio",
         Tile::Repeat if meta.repeat && meta.repeat_single => "Repeat one",
         Tile::Repeat => "Repeat",
         Tile::Random => "Random",
@@ -3131,6 +3183,7 @@ impl Face {
             self.power.stamp(view.now_ms, &mut h);
             self.play_here.stamp(&mut h);
             play_here_shown(view).hash(&mut h);
+            player_page_shown(view).hash(&mut h);
             self.themes.stamp(view.input, &mut h);
             for button in BUTTONS {
                 (button_icon(button, meta) as u8).hash(&mut h);
@@ -3581,25 +3634,19 @@ impl Overlay for Face {
                 );
             }
             if self.sheet_open && bar.h > 0 {
-                let sheet = bar.sheet();
+                let sheet = bar.sheet(player_page_shown(view));
                 if frosted {
                     self.frost
                         .apply(frame, sheet.x, sheet.y, sheet.w, sheet.h, alpha);
                 }
                 glass(frame, sheet.x, sheet.y, sheet.w, sheet.h, theme.sheet);
-                let cells = TILE_ROWS.iter().enumerate().flat_map(|(row, tiles)| {
-                    tiles
-                        .iter()
-                        .enumerate()
-                        .map(move |(col, tile)| (row * sheet.cols + col, tile))
-                });
-                for (i, tile) in cells {
+                for (i, tile) in sheet.tiles() {
                     // Play here's cell stays empty where the host cannot play.
-                    if *tile == Tile::PlayHere && !play_here_shown(view) {
+                    if tile == Tile::PlayHere && !play_here_shown(view) {
                         continue;
                     }
                     let rect = sheet.tile_rect(i);
-                    let lit = tile_lit(*tile, meta, view.input.play_here.on);
+                    let lit = tile_lit(tile, meta, view.input.play_here.on);
                     if lit {
                         ui::fill(
                             frame,
@@ -3615,7 +3662,7 @@ impl Overlay for Face {
                             ],
                         );
                     }
-                    if self.pressed_tile == Some(*tile) {
+                    if self.pressed_tile == Some(tile) {
                         ui::fill(
                             frame,
                             rect.0,
@@ -3632,7 +3679,7 @@ impl Overlay for Face {
                         (&icons, share(0.55, button_alpha))
                     };
                     // The icon in the tile's upper part, its word below.
-                    let glyph = set.get(tile_icon(*tile, meta));
+                    let glyph = set.get(tile_icon(tile, meta));
                     let (tx, ty, tw, th) = rect;
                     ui::blit(
                         frame,
@@ -3647,7 +3694,7 @@ impl Overlay for Face {
                         TextStyle::Regular,
                         word_h,
                         theme.ink,
-                        tile_label(*tile, meta, view.input.play_here.on, theme.sheet_arrows),
+                        tile_label(tile, meta, view.input.play_here.on, theme.sheet_arrows),
                     ) {
                         ui::blit(
                             frame,
@@ -3810,10 +3857,13 @@ impl Overlay for Face {
         } else {
             None
         };
-        let on_sheet = if self.presence.visible() && self.sheet_open {
-            bar.sheet().tile_at(x, y)
+        // On the sheet: on one of its tiles, or on a cell that holds none,
+        // which takes the press and does nothing with it.
+        let (on_sheet, on_panel) = if self.presence.visible() && self.sheet_open {
+            let sheet = bar.sheet(player_page_shown(view));
+            (sheet.tile_at(x, y), sheet.holds(x, y))
         } else {
-            None
+            (None, false)
         };
         match kind {
             PointerKind::Down => {
@@ -3823,8 +3873,8 @@ impl Overlay for Face {
                 self.held = false;
                 // A press beside an open sheet is the one that shuts it, and
                 // is the face's own: the theme does not act on it.
-                self.shutting = self.sheet_open && on_bar.is_none() && on_sheet.is_none();
-                if on_bar.is_some() || on_sheet.is_some() || self.shutting {
+                self.shutting = self.sheet_open && on_bar.is_none() && !on_panel;
+                if on_bar.is_some() || on_panel || self.shutting {
                     self.presence.kept(now);
                     return true;
                 }
@@ -3832,7 +3882,7 @@ impl Overlay for Face {
             }
             PointerKind::Move => {
                 on_bar.is_some()
-                    || on_sheet.is_some()
+                    || on_panel
                     || self.pressed.is_some()
                     || self.pressed_tile.is_some()
                     || self.shutting
@@ -3872,6 +3922,12 @@ impl Overlay for Face {
                                     ));
                                 }
                             }
+                        } else if tile == Tile::PlayerPage {
+                            // A place, as the lists are: the sheet shuts. The
+                            // page is the host's to open, in the machine's
+                            // own browser, and the player is told nothing.
+                            self.sheet_open = false;
+                            self.pending.push(Command::new(PLAYER_PAGE));
                         } else if tile == Tile::Themes {
                             self.sheet_open = false;
                             self.queue.close();
@@ -3916,7 +3972,7 @@ impl Overlay for Face {
                     self.presence.kept(now);
                     return true;
                 }
-                if on_bar.is_some() || on_sheet.is_some() {
+                if on_bar.is_some() || on_panel {
                     return true;
                 }
                 // A tap on the picture: the bar comes or goes; the theme
@@ -4168,7 +4224,7 @@ mod tests {
     #[test]
     fn the_sheet_stands_on_the_bar_at_its_right_end() {
         let bar = Bar::for_picture(1280, 720, 1.0);
-        let sheet = bar.sheet();
+        let sheet = bar.sheet(false);
         assert_eq!(
             sheet,
             Sheet {
@@ -4177,6 +4233,7 @@ mod tests {
                 w: 852,
                 h: 264,
                 cols: 4,
+                lead: 0,
                 tw: 213,
                 th: 88
             }
@@ -4217,6 +4274,169 @@ mod tests {
             (854, 560, 213, 88),
             "the third row's third cell is Queue"
         );
+    }
+
+    /// Where the host offers the player's own page the sheet has one
+    /// column more, at its left, with the page's tile at its top: every
+    /// other tile stands where it stands without the column, and the cells
+    /// under the new tile hold none.
+    #[test]
+    fn the_players_page_has_a_column_of_its_own_and_moves_no_other_tile() {
+        let bar = Bar::for_picture(1280, 720, 1.0);
+        let (without, with) = (bar.sheet(false), bar.sheet(true));
+        assert_eq!(
+            with,
+            Sheet {
+                x: 215,
+                y: 384,
+                w: 1065,
+                h: 264,
+                cols: 5,
+                lead: 1,
+                tw: 213,
+                th: 88
+            }
+        );
+        let placed = |sheet: Sheet| -> Vec<(Tile, (i32, i32, u32, u32))> {
+            sheet
+                .tiles()
+                .map(|(i, tile)| (tile, sheet.tile_rect(i)))
+                .collect()
+        };
+        let (before, after) = (placed(without), placed(with));
+        assert_eq!(before.len(), 12);
+        assert!(
+            before.iter().all(|(tile, _)| *tile != Tile::PlayerPage),
+            "a sheet without the host's word holds no such tile"
+        );
+        assert_eq!(after.len(), 13);
+        for cell in &before {
+            assert!(after.contains(cell), "{:?} stands where it stood", cell.0);
+        }
+        assert!(
+            after.contains(&(Tile::PlayerPage, (215, 384, 213, 88))),
+            "at the top of the new column, beside the arrows"
+        );
+        assert_eq!(with.tile_at(300, 420), Some(Tile::PlayerPage));
+        assert_eq!(with.tile_at(500, 420), Some(Tile::ArrowPrev));
+        for y in [500, 600] {
+            assert_eq!(
+                with.tile_at(300, y),
+                None,
+                "the cells under it hold no tile"
+            );
+            assert!(with.holds(300, y), "and are the sheet's all the same");
+        }
+        assert!(
+            !with.holds(200, 420) && with.tile_at(200, 420).is_none(),
+            "left of the sheet is the theme's"
+        );
+        assert!(
+            !without.holds(300, 420) && without.tile_at(300, 420).is_none(),
+            "and without the word, so is the column's place"
+        );
+        // Every tile a sheet can hold is among those the redraw key reads.
+        for (_, tile) in with.tiles() {
+            assert!(TILES.contains(&tile), "{tile:?}");
+        }
+        assert_eq!(TILES.len(), after.len());
+    }
+
+    /// The tile of the player's page asks the host for it and shuts the
+    /// sheet, and the player is sent nothing; a cell of its column that
+    /// holds no tile takes the press and does nothing with it; without the
+    /// host's word the same place is beside the sheet, where a press shuts
+    /// the sheet as ever.
+    #[test]
+    fn a_press_on_the_players_page_asks_the_host_and_an_empty_cell_does_nothing() {
+        let mut input = input("play");
+        input.player_page = true;
+        let fonts = Fonts::default();
+        let mut face = Face::new();
+        let more = |face: &mut Face, input: &Input, at: u64| {
+            assert!(face.pointer(PointerKind::Down, 1200, 700, &view(input, &fonts, at)));
+            assert!(face.pointer(PointerKind::Up, 1200, 700, &view(input, &fonts, at + 50)));
+            assert!(face.sheet_open());
+        };
+        more(&mut face, &input, 1000);
+        for (y, at) in [(500, 1400), (600, 2000)] {
+            assert!(face.pointer(PointerKind::Down, 300, y, &view(&input, &fonts, at)));
+            assert!(face.pointer(PointerKind::Up, 300, y, &view(&input, &fonts, at + 50)));
+            assert!(face.sheet_open(), "a cell that holds no tile shuts nothing");
+            assert!(face.commands().is_empty(), "and asks for nothing");
+        }
+        assert!(face.pointer(PointerKind::Down, 300, 420, &view(&input, &fonts, 3000)));
+        assert!(face.pointer(PointerKind::Up, 300, 420, &view(&input, &fonts, 3050)));
+        let sent = face.commands();
+        assert_eq!(sent.len(), 1);
+        assert_eq!(sent[0].name, "player-page", "the host's word");
+        assert_eq!(sent[0].name, PLAYER_PAGE);
+        assert_eq!(sent[0].value, None);
+        assert!(
+            !face.sheet_open(),
+            "the sheet shuts, as it does for a place"
+        );
+
+        input.player_page = false;
+        more(&mut face, &input, 4000);
+        assert!(face.pointer(PointerKind::Down, 300, 420, &view(&input, &fonts, 5000)));
+        assert!(face.pointer(PointerKind::Up, 300, 420, &view(&input, &fonts, 5050)));
+        assert!(!face.sheet_open(), "beside the sheet: the press shuts it");
+        assert!(face.commands().is_empty(), "and no word is said");
+    }
+
+    /// Drawn: with the host's word the sheet is wider by its one column,
+    /// with the tile's icon at the column's top, and not a pixel outside
+    /// that column differs from the sheet drawn without the word.
+    #[test]
+    fn the_sheet_drawn_with_the_players_page_differs_only_in_its_new_column() {
+        let fonts = Fonts::default();
+        let drawn = |page: bool| {
+            let mut input = input("play");
+            input.player_page = page;
+            let mut face = Face::new();
+            face.sheet_open = true;
+            let mut frame = blank();
+            face.draw(&mut frame, &view(&input, &fonts, 0));
+            frame
+        };
+        let (without, with) = (drawn(false), drawn(true));
+        let px = |frame: &Frame, x: usize, y: usize| -> [u8; 4] {
+            let i = (y * 1280 + x) * 4;
+            [
+                frame.rgba[i],
+                frame.rgba[i + 1],
+                frame.rgba[i + 2],
+                frame.rgba[i + 3],
+            ]
+        };
+        let mut changed = 0;
+        for y in 0..720 {
+            for x in 0..1280 {
+                if (215..428).contains(&x) && (384..648).contains(&y) {
+                    changed += usize::from(px(&without, x, y) != px(&with, x, y));
+                } else {
+                    assert_eq!(
+                        px(&without, x, y),
+                        px(&with, x, y),
+                        "outside the new column nothing differs: {x},{y}"
+                    );
+                }
+            }
+        }
+        assert_eq!(changed, 213 * 264, "the whole column is the sheet's");
+        // The column's three cells, each less a margin: the two under the
+        // tile are glass alike, and the one at the top differs from them by
+        // the tile's icon and its name.
+        let differs = |a: usize, b: usize| {
+            (10..78)
+                .flat_map(|y| (225..418).map(move |x| (x, y)))
+                .filter(|&(x, y)| px(&with, x, 384 + a * 88 + y) != px(&with, x, 384 + b * 88 + y))
+                .count()
+        };
+        assert_eq!(differs(1, 2), 0, "the cells under the tile are glass alike");
+        let icon = differs(0, 1);
+        assert!(icon > 100, "the tile's icon is drawn: {icon} pixels");
     }
 
     #[test]
@@ -4329,6 +4549,19 @@ mod tests {
         assert!(
             tile_command(Tile::Queue, &meta, Arrows::Meters).is_none(),
             "the queue tile opens the list and sends nothing"
+        );
+        assert_eq!(
+            tile_label(Tile::PlayerPage, &meta, true, Arrows::Meters),
+            "Volumio"
+        );
+        assert_eq!(tile_icon(Tile::PlayerPage, &meta), Icon::Globe);
+        assert!(
+            !tile_lit(Tile::PlayerPage, &meta, true),
+            "a place is never lit"
+        );
+        assert!(
+            tile_command(Tile::PlayerPage, &meta, Arrows::Meters).is_none(),
+            "the player's page is asked of the host; the player is sent nothing"
         );
     }
 
@@ -6486,7 +6719,7 @@ mod tests {
         assert!(face.sheet_open());
         let bar = Bar::for_picture(1280, 720, 1.0);
         let tile = |i: usize| {
-            let (tx, ty, tw, th) = bar.sheet().tile_rect(i);
+            let (tx, ty, tw, th) = bar.sheet(false).tile_rect(i);
             (tx + tw as i32 / 2, ty + th as i32 / 2)
         };
         let (cx, cy) = tile(9);
@@ -6535,7 +6768,7 @@ mod tests {
         assert!(face.pointer(PointerKind::Up, 1200, 700, &view(&input, &fonts, 1050)));
         assert!(face.sheet_open());
         let bar = Bar::for_picture(1280, 720, 1.0);
-        let (tx, ty, tw, th) = bar.sheet().tile_rect(10);
+        let (tx, ty, tw, th) = bar.sheet(false).tile_rect(10);
         let (cx, cy) = (tx + tw as i32 / 2, ty + th as i32 / 2);
         assert!(face.pointer(PointerKind::Down, cx, cy, &view(&input, &fonts, 2000)));
         assert!(face.pointer(PointerKind::Up, cx, cy, &view(&input, &fonts, 2050)));
