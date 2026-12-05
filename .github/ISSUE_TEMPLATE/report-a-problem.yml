@@ -1,0 +1,97 @@
+name: Report a problem
+description: A problem with Glass or glass-evo, on the player or on a remote display.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Glass and glass-evo run on Volumio 4. Every box below is needed before a problem can be looked at, and the form is not sent without them. Text and links only: a picture of a log is not a log.
+
+        Most of the answers are on the Status tab of Glass's Manager. Where Glass did not install, write "none" in a box that asks for something of Glass.
+  - type: input
+    id: volumio
+    attributes:
+      label: Volumio version
+      description: "The exact number, from the Volumio row of the Status tab or from the player's own System page."
+      placeholder: "4.231"
+    validations:
+      required: true
+  - type: input
+    id: glass
+    attributes:
+      label: Glass version
+      description: "The exact number, from the Glass row of the Status tab; glass-evo carries the same one. Where Glass did not install, the version you tried."
+      placeholder: "0.11.72"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and RAM
+      description: "The Volumio row of the Status tab names the device, the Memory row its RAM."
+      placeholder: "Raspberry Pi 5, 8 GB"
+    validations:
+      required: true
+  - type: input
+    id: screen
+    attributes:
+      label: Screen, its resolution and its connection
+      description: "The Screen and Panels rows of the Status tab."
+      placeholder: "1920x1080, HDMI"
+    validations:
+      required: true
+  - type: input
+    id: theme
+    attributes:
+      label: Theme and meter on show
+      description: "The Theme on show row of the Status tab."
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: Source
+      description: "What was playing and from where, such as a file, a web radio, a streaming service, AirPlay or Bluetooth."
+    validations:
+      required: true
+  - type: input
+    id: profile
+    attributes:
+      label: Performance profile
+      description: "The Performance row of the Status tab."
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: "One step a line."
+    validations:
+      required: true
+  - type: checkboxes
+    id: reproduced
+    attributes:
+      label: Reproduced with full logging
+      description: "On the System tab of Glass's Manager, under Logging, set Level to Verbose. Start the display again and reproduce the problem. Where Glass did not install, try the install again instead."
+      options:
+        - label: I reproduced the problem this way just before sending the log.
+          required: true
+  - type: input
+    id: log
+    attributes:
+      label: The log's link
+      description: "Open http://volumio.local/dev on the player, press Send Log, and paste the address it gives."
+      placeholder: "http://logs.volumio.org/volumio/AbCdEfG.html"
+    validations:
+      required: true
