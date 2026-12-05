@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.74] - 2026-12-05
+
+- Built on Glass 0.11.74, in step with it: the one-line installer of Glass says which Volumio a player runs and stops before any download where it is not Volumio 4, no longer calls a release bad when the player cannot check it, and unpacks a release on the player's storage instead of its memory
+
 ## [0.11.73] - 2026-12-05
 
 - Built on Glass 0.11.73, in step with it: the Android app asks Android for access to the device's files when a themes folder is read from its page or its gallery, reads such a folder on Android 10, and its page applies its other settings while a theme's list cannot be read
