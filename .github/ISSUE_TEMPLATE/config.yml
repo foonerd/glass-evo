@@ -1,3 +1,4 @@
 # A blank issue stays possible: the report button of Glass's Manager and of a
-# remote display opens one with its report already in it.
+# remote display opens the form with the boxes it knows filled, and the button
+# of a release before that opens a blank issue with its report already in it.
 blank_issues_enabled: true
