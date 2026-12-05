@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.75] - 2026-12-05
+
+- Built on Glass 0.11.75, in step with it: the Open a GitHub issue button of the Manager and of a remote opens the issue through GitHub's form with the boxes the player knows filled, glass-evo's own form for the bundle's remote
+
 ## [0.11.74] - 2026-12-05
 
 - Built on Glass 0.11.74, in step with it: the one-line installer of Glass says which Volumio a player runs and stops before any download where it is not Volumio 4, no longer calls a release bad when the player cannot check it, and unpacks a release on the player's storage instead of its memory
