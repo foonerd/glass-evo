@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.76] - 2026-12-06
+
+- Built on Glass 0.11.76, in step with it: on DSD the meters keep step with the sound and no longer stop after a few minutes, every hop shown with its sound whatever the player writes, and a remote report says when the measuring on the player has stopped
+
 ## [0.11.75] - 2026-12-05
 
 - Built on Glass 0.11.75, in step with it: the Open a GitHub issue button of the Manager and of a remote opens the issue through GitHub's form with the boxes the player knows filled, glass-evo's own form for the bundle's remote
