@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.79] - 2026-12-07
+
+- Built on Glass 0.11.79, in step with it: the page a held finger brings on a remote no longer plays or pauses the player
+
 ## [0.11.78] - 2026-12-07
 
 - Built on Glass 0.11.78, in step with it: a remote with no player answers a held finger on its status screen, and its window answers while it asks for its player
