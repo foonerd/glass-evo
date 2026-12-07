@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.78] - 2026-12-07
+
+- Built on Glass 0.11.78, in step with it: a remote with no player answers a held finger on its status screen, and its window answers while it asks for its player
+
 ## [0.11.77] - 2026-12-07
 
 - Built on Glass 0.11.77, in step with it: the Manager's System tab has a Shut down the player button beside the reboot and the backend's restart
