@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.77] - 2026-12-07
+
+- Built on Glass 0.11.77, in step with it: the Manager's System tab has a Shut down the player button beside the reboot and the backend's restart
+
 ## [0.11.76] - 2026-12-06
 
 - Built on Glass 0.11.76, in step with it: on DSD the meters keep step with the sound and no longer stop after a few minutes, every hop shown with its sound whatever the player writes, and a remote report says when the measuring on the player has stopped
