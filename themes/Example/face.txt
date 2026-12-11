@@ -152,6 +152,13 @@ show = on
 # What it shows: today as a line; the next 24 hours every 2, 3, 4 or 6 hours
 # (hours2, hours3, hours4, hours6) as columns; or the week as seven columns.
 span = today
+# Today with the week: where the weather now stands when span is week.
+# none leaves the week as it is, seven columns; lead sets the sky now large
+# before them and the temperature now in today's column, where its sky
+# stood; column sets a column of its own, NOW, before the seven; line sets
+# today's line above them. It takes a reading with a temperature now; with
+# none the week stands as it is.
+week.today = none
 # The heatmap: the temperatures in the colour of their degree, from cold at
 # -10 °C through the forecast's own ink at 12 to warm at 30 (a reading in
 # Fahrenheit is converted). Numbers only; off unless said. heat.days colours

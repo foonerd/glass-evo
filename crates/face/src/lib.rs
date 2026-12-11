@@ -43,7 +43,7 @@ pub mod themes;
 pub mod when;
 use icon::Icon;
 use look::Look;
-use theme::{Across, Align, Arrows, Cells, DatePlace, Down, Span, Theme};
+use theme::{Across, Align, Arrows, Cells, DatePlace, Down, Span, Theme, WeekToday};
 
 pub use overlay::Wall;
 
@@ -1575,13 +1575,16 @@ fn degrees(value: f32) -> String {
     format!("{}\u{b0}", value.round() as i32)
 }
 
-/// Today's forecast in a line: how it is now where the player was told
+/// The forecast: today in a line, how it is now where the player was told
 /// (the sky and the temperature), then the day (its sky, its lowest and
-/// its highest). The skies are drawn, the figures set in type; all of it
+/// its highest); a span's columns; or the week with today's weather set
+/// with it. The skies are drawn, the figures set in type; all of it
 /// rastered when what it says, its size or its ink change, not every frame.
 #[derive(Default)]
 struct ForecastLine {
     /// Today's figures: the temperature now, the low, the slash, the high.
+    /// Where today leads the week, `now` is the temperature now set large
+    /// in today's column.
     now: Line,
     lo: Line,
     slash: Line,
@@ -1602,21 +1605,114 @@ struct ForecastLine {
     /// size and an ink; and how far up into the numbers' descent they sit.
     captions: Option<(u32, [u8; 3], [Frame; 3])>,
     caption_up: u32,
-    /// The words, the size wanted and the room there was, the fit was made
-    /// for, and the size it came to.
-    fit_for: Option<((String, String), u32, (u32, u32), u32)>,
+    /// What the forecast says, the size wanted and the room there was, the
+    /// fit was made for, and the size it came to.
+    fit_for: Option<(Said, u32, (u32, u32), u32)>,
     has_now: bool,
-    /// A span's columns, each a label over a sky over a figure; what they
-    /// were fitted for (the span, their words, the size wanted, the room)
-    /// and the size they came to; and their shape: the width of a column
-    /// and the heights of the label and the figure rows.
+    /// The room today's line takes as it stands.
+    line_room: (u32, u32),
+    /// A span's columns, each a label over a sky over a figure, and their
+    /// shape: the skies' side, the width of a column and the heights of
+    /// the label and the figure rows.
     columns: Vec<Column>,
-    columns_for: Option<(Span, Vec<Entry>, u32, (u32, u32), u32)>,
+    column_side: u32,
     column_width: u32,
     label_height: u32,
     figure_height: u32,
-    /// Whether columns stand, or the line.
-    spanned: bool,
+    /// The shape that stands.
+    shape: Shape,
+}
+
+/// The shape the forecast stands in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+enum Shape {
+    /// Today's line.
+    #[default]
+    Line,
+    /// A span's columns. Today's own column before the week's is one of
+    /// them.
+    Columns,
+    /// The week's columns led by today: the sky now large before them,
+    /// the temperature now where today's sky stood.
+    Lead,
+    /// Today's line above the week's columns.
+    Stacked,
+}
+
+/// What the forecast says and the shape it says it in: what a fit is made
+/// for.
+#[derive(Clone, PartialEq, Debug, Default)]
+struct Said {
+    span: Span,
+    shape: Shape,
+    /// The temperature now, where the shape sets it outside the columns:
+    /// in today's line, and large where today leads the week.
+    now: Option<String>,
+    /// The day's lowest and highest, where today's line stands.
+    day: Option<(String, String)>,
+    /// What the columns say.
+    entries: Vec<Entry>,
+}
+
+impl Said {
+    /// What a reading says in a span, with today's place in the week. The
+    /// place takes the week alone, and a reading that holds both the
+    /// week's days and a temperature now; anywhere else the span stands as
+    /// it is.
+    fn of(weather: &Weather, span: Span, today: WeekToday, twelve: bool) -> Self {
+        let mut entries = ForecastLine::entries(weather, span, twelve);
+        let today = match (span, weather.now) {
+            (Span::Week, Some(_)) if !entries.is_empty() => today,
+            _ => WeekToday::None,
+        };
+        let shape = match (span, today) {
+            (Span::Today, _) => Shape::Line,
+            (_, WeekToday::None | WeekToday::Column) => Shape::Columns,
+            (_, WeekToday::Lead) => Shape::Lead,
+            (_, WeekToday::Line) => Shape::Stacked,
+        };
+        if let (WeekToday::Column, Some(now)) = (today, weather.now) {
+            entries.insert(0, Entry::now(weather, now));
+        }
+        let line = matches!(shape, Shape::Line | Shape::Stacked);
+        Said {
+            span,
+            shape,
+            now: weather
+                .now
+                .filter(|_| line || shape == Shape::Lead)
+                .map(degrees),
+            day: line.then(|| (degrees(weather.low), degrees(weather.high))),
+            entries,
+        }
+    }
+
+    /// The room it takes at a size, measured with every digit an 8;
+    /// nothing with no face to set it in.
+    fn room(&self, fonts: &Fonts, size: u32, ink: [u8; 3]) -> Option<(u32, u32)> {
+        let line = || {
+            let (low, high) = self.day.as_ref()?;
+            ForecastLine::line_measure(fonts, self.now.as_deref(), low, high, size, ink)
+        };
+        let columns = || {
+            let lead = self.now.as_deref().filter(|_| self.shape == Shape::Lead);
+            let (width, label, figure) =
+                ForecastLine::columns_measure(fonts, &self.entries, lead, size, ink)?;
+            Some(ForecastLine::columns_room(
+                self.entries.len() as u32,
+                size,
+                label,
+                figure,
+                width,
+            ))
+        };
+        match self.shape {
+            Shape::Line => line(),
+            Shape::Columns => columns(),
+            Shape::Lead => Some(ForecastLine::lead_room(columns()?, size)),
+            Shape::Stacked => Some(ForecastLine::stacked_room(line()?, columns()?, size)),
+        }
+    }
 }
 
 /// One column of a span: its label (the hour, or the weekday), its sky,
@@ -1737,20 +1833,45 @@ fn celsius(temp: f32, unit: &str) -> f32 {
 
 /// What a column says: its label, its figure in parts (each its words and
 /// the temperature it is, none for the slash), the weather's code and
-/// whether it is day.
-type Entry = (String, Vec<(String, Option<f32>)>, u8, bool);
+/// whether it is day; and whether it is the weather now and no hour's or
+/// day's, whose temperature takes the heatmap wherever that is on.
+#[derive(Clone, PartialEq, Debug)]
+struct Entry {
+    label: String,
+    parts: Vec<(String, Option<f32>)>,
+    code: u8,
+    day: bool,
+    now: bool,
+}
+
+impl Entry {
+    /// The weather now as a column of its own: NOW, the word today's line
+    /// sets under the same temperature, the sky now and the temperature.
+    fn now(weather: &Weather, now: f32) -> Self {
+        Entry {
+            label: "NOW".to_string(),
+            parts: vec![(degrees(now), Some(now))],
+            code: weather.code,
+            day: weather.day,
+            now: true,
+        }
+    }
+}
 
 /// The forecast's proportions, Just a Nerd's choices of 2026-10-07 (T21 and C4).
 /// Today's size is its numbers' size, as it always was, so the size's
 /// slider reaches as far as every other piece's: the skies, the captions
 /// under the numbers and how far the captions sit up into the numbers'
 /// descent are shares of that. A span's size is its skies'; its figures
-/// and labels are shares of that.
+/// and labels are shares of that, and so is the temperature now where
+/// today leads the week: set in the room of today's sky, a little larger
+/// than the sky's side, so its digits stand about four fifths as high.
 const TODAY_SKY: f32 = 80.0 / 48.0;
 const TODAY_CAPTION: f32 = 18.0 / 48.0;
 const TODAY_CAPTION_UP: f32 = 6.0 / 48.0;
 const FIGURE: f32 = 0.54;
 const LABEL: f32 = 0.4;
+const LEAD_FIGURE: f32 = 1.1;
 
 /// The heatmap: the colour of a temperature, from the cold colour at
 /// -10 °C through an ink at 12 to the warm colour at 30, straight between
@@ -1890,6 +2011,33 @@ impl ForecastLine {
         )
     }
 
+    /// The gap between the sky now and the week it leads: a quarter of a
+    /// column's sky.
+    fn lead_gap(side: u32) -> u32 {
+        (side / 4).max(2)
+    }
+
+    /// The room the week takes led by today: the sky now, as high as the
+    /// columns, before them.
+    fn lead_room(columns: (u32, u32), side: u32) -> (u32, u32) {
+        (columns.1 + Self::lead_gap(side) + columns.0, columns.1)
+    }
+
+    /// The gap between today's line and the week under it: half a column's
+    /// sky, as between two columns.
+    fn stack_gap(side: u32) -> u32 {
+        (side / 2).max(2)
+    }
+
+    /// The room today's line and the week's columns take one above the
+    /// other, as wide as the wider.
+    fn stacked_room(line: (u32, u32), columns: (u32, u32), side: u32) -> (u32, u32) {
+        (
+            line.0.max(columns.0),
+            line.1 + Self::stack_gap(side) + columns.1,
+        )
+    }
+
     /// What a span's columns say, from the reading: the next hours every
     /// `step` of them, or the week's days.
     fn entries(weather: &Weather, span: Span, twelve: bool) -> Vec<Entry> {
@@ -1911,103 +2059,187 @@ impl ForecastLine {
                     } else {
                         format!("{:02}", h.hour)
                     };
-                    (label, vec![(degrees(h.temp), Some(h.temp))], h.code, h.day)
+                    Entry {
+                        label,
+                        parts: vec![(degrees(h.temp), Some(h.temp))],
+                        code: h.code,
+                        day: h.day,
+                        now: false,
+                    }
                 })
                 .collect(),
             Span::Week => weather
                 .days
                 .iter()
                 .take(7)
-                .map(|d| {
-                    (
-                        when::day_name(d.weekday, true),
-                        vec![
-                            (degrees(d.low), Some(d.low)),
-                            (" / ".to_string(), None),
-                            (degrees(d.high), Some(d.high)),
-                        ],
-                        d.code,
-                        true,
-                    )
+                .map(|d| Entry {
+                    label: when::day_name(d.weekday, true),
+                    parts: vec![
+                        (degrees(d.low), Some(d.low)),
+                        (" / ".to_string(), None),
+                        (degrees(d.high), Some(d.high)),
+                    ],
+                    code: d.code,
+                    day: true,
+                    now: false,
                 })
                 .collect(),
         }
     }
 
-    /// Set the forecast at the size wanted (the skies' height), or the
-    /// largest at which it fits in `most`: today's line, or a span's
-    /// columns; the room it takes, or nothing with no face to set it in
-    /// or nothing to say.
+    /// Set the forecast at the size wanted (the skies' height; today's
+    /// line's numbers'), or the largest at which it fits in `most`:
+    /// today's line, a span's columns, or the week with today where the
+    /// look places it; the room it takes, or nothing with no face to set
+    /// it in or nothing to say. One size for all that stands, fitted once
+    /// for what is said.
     #[allow(clippy::too_many_arguments)]
     fn set(
         &mut self,
         fonts: &Fonts,
         weather: &Weather,
         span: Span,
+        today: WeekToday,
         twelve: bool,
         heat: Option<Heat>,
         wanted: u32,
         ink: [u8; 3],
         most: (u32, u32),
     ) -> Option<(u32, u32)> {
-        self.spanned = span != Span::Today;
-        if self.spanned {
-            self.set_columns(fonts, weather, span, twelve, heat, wanted, ink, most)
-        } else {
-            self.set_line(fonts, weather, heat, wanted, ink, most)
+        let said = Said::of(weather, span, today, twelve);
+        self.shape = said.shape;
+        if said.shape != Shape::Line && said.entries.is_empty() {
+            return None;
         }
+        let size = match &self.fit_for {
+            Some((s, w, m, size)) if (s, *w, *m) == (&said, wanted, most) => *size,
+            _ => {
+                let size = fitted_size(wanted, said.room(fonts, wanted, ink)?, most);
+                self.fit_for = Some((said.clone(), wanted, most, size));
+                size
+            }
+        };
+        let mut used = Vec::new();
+        let room = match said.shape {
+            Shape::Line => self.put_line(fonts, weather, heat, size, ink, &mut used)?,
+            Shape::Columns | Shape::Lead => {
+                self.put_columns(fonts, weather, &said, heat, size, ink, &mut used)?
+            }
+            Shape::Stacked => {
+                let line = self.put_line(fonts, weather, heat, size, ink, &mut used)?;
+                let columns =
+                    self.put_columns(fonts, weather, &said, heat, size, ink, &mut used)?;
+                Self::stacked_room(line, columns, size)
+            }
+        };
+        self.skies.keep_only(&used);
+        Some(room)
     }
 
-    /// Today as a line: a sky and the temperature now with NOW under it,
-    /// a sky and the day's low and high with MIN and MAX under them. The
-    /// numbers are set at the forecast's size, as the line always was, so
-    /// the size reaches as far as it did; the skies and the captions are
-    /// their shares of it.
-    fn set_line(
+    /// The numbers of today's line with their captions, as high as they
+    /// stack at a size: the numbers `number_h` high, the captions under
+    /// them and up into their descent.
+    fn line_stack(fonts: &Fonts, size: u32, number_h: u32, ink: [u8; 3]) -> Option<u32> {
+        let cap = ui::line(fonts, TextStyle::Bold, part(size, TODAY_CAPTION), ink, "N")?.height;
+        Some((number_h + cap).saturating_sub(share_of(size, TODAY_CAPTION_UP)))
+    }
+
+    /// The room today's line takes at a size, measured with every digit an
+    /// 8 as a line is.
+    fn line_measure(
+        fonts: &Fonts,
+        now: Option<&str>,
+        low: &str,
+        high: &str,
+        size: u32,
+        ink: [u8; 3],
+    ) -> Option<(u32, u32)> {
+        let side = part(size, TODAY_SKY);
+        let lo = ui::line(fonts, TextStyle::Bold, size, ink, &widest(low))?;
+        let slash = ui::line(fonts, TextStyle::Bold, size, ink, " / ")?;
+        let hi = ui::line(fonts, TextStyle::Bold, size, ink, &widest(high))?;
+        let now = match now {
+            Some(text) => Some(ui::line(fonts, TextStyle::Bold, size, ink, &widest(text))?.width),
+            None => None,
+        };
+        let day = lo.width + slash.width + hi.width;
+        Some(Self::room(
+            side,
+            now,
+            day,
+            Self::line_stack(fonts, size, lo.height, ink)?,
+        ))
+    }
+
+    /// A span's columns measured at a size, every digit an 8: the width of
+    /// a column, the widest label or figure of them all and never under the
+    /// skies' side, and the heights of the label and the figure rows.
+    /// `lead` is the temperature now where it stands large in today's
+    /// column: the columns are as wide as it at the least.
+    fn columns_measure(
+        fonts: &Fonts,
+        entries: &[Entry],
+        lead: Option<&str>,
+        size: u32,
+        ink: [u8; 3],
+    ) -> Option<(u32, u32, u32)> {
+        let (mut width, mut label_h, mut figure_h) = (0, 0, 0);
+        for entry in entries {
+            let l = ui::line(
+                fonts,
+                TextStyle::Bold,
+                part(size, LABEL),
+                ink,
+                &widest(&entry.label),
+            )?;
+            let (mut fw, mut fh) = (0, 0);
+            for (words, _) in &entry.parts {
+                let f = ui::line(
+                    fonts,
+                    TextStyle::Bold,
+                    part(size, FIGURE),
+                    ink,
+                    &widest(words),
+                )?;
+                fw += f.width;
+                fh = fh.max(f.height);
+            }
+            width = width.max(l.width).max(fw);
+            label_h = label_h.max(l.height);
+            figure_h = figure_h.max(fh);
+        }
+        if let Some(now) = lead {
+            let figure = ui::line(
+                fonts,
+                TextStyle::Bold,
+                part(size, LEAD_FIGURE),
+                ink,
+                &widest(now),
+            )?;
+            width = width.max(figure.width);
+        }
+        Some((width.max(size), label_h, figure_h))
+    }
+
+    /// Today as a line at a size: a sky and the temperature now with NOW
+    /// under it, a sky and the day's low and high with MIN and MAX under
+    /// them. The numbers are set at the forecast's size, as the line
+    /// always was, so the size reaches as far as it did; the skies and the
+    /// captions are their shares of it. The skies it shows go into `used`.
+    fn put_line(
         &mut self,
         fonts: &Fonts,
         weather: &Weather,
         heat: Option<Heat>,
-        wanted: u32,
+        size: u32,
         ink: [u8; 3],
-        most: (u32, u32),
+        used: &mut Vec<SkyKey>,
     ) -> Option<(u32, u32)> {
         const ANY: (u32, u32) = (u32::MAX, u32::MAX);
         // Each number in the colour of its degree where the heatmap is on.
         let ink_of = |temp: f32| heat.map_or(ink, |heat| heat.of(temp));
         let (lo_words, hi_words) = (degrees(weather.low), degrees(weather.high));
         let now_words = weather.now.map(degrees);
-        let words = (
-            now_words.clone().unwrap_or_default(),
-            format!("{lo_words} / {hi_words}"),
-        );
-        // The numbers and their captions, stacked, at a size.
-        let stack_of = |size: u32, number_h: u32| -> Option<u32> {
-            let cap = ui::line(fonts, TextStyle::Bold, part(size, TODAY_CAPTION), ink, "N")?.height;
-            Some((number_h + cap).saturating_sub(share_of(size, TODAY_CAPTION_UP)))
-        };
-        let size = match &self.fit_for {
-            Some((w, s, m, size)) if (w, *s, *m) == (&words, wanted, most) => *size,
-            _ => {
-                // Measured at the size wanted, every digit an 8 as a line is.
-                let side = part(wanted, TODAY_SKY);
-                let number = wanted;
-                let lo = ui::line(fonts, TextStyle::Bold, number, ink, &widest(&lo_words))?;
-                let slash = ui::line(fonts, TextStyle::Bold, number, ink, " / ")?;
-                let hi = ui::line(fonts, TextStyle::Bold, number, ink, &widest(&hi_words))?;
-                let now = match &now_words {
-                    Some(text) => {
-                        Some(ui::line(fonts, TextStyle::Bold, number, ink, &widest(text))?.width)
-                    }
-                    None => None,
-                };
-                let day = lo.width + slash.width + hi.width;
-                let room = Self::room(side, now, day, stack_of(wanted, lo.height)?);
-                let size = fitted_size(wanted, room, most);
-                self.fit_for = Some((words, wanted, most, size));
-                size
-            }
-        };
         let side = part(size, TODAY_SKY);
         let number = size;
         let lo = self
@@ -2069,92 +2301,58 @@ impl ForecastLine {
                 side,
             )
         });
-        self.skies.keep_only(&[now_key, day_key]);
+        used.extend([now_key, day_key]);
         self.now_key = Some(now_key);
         self.day_key = Some(day_key);
-        let stack = stack_of(size, lo.1)?;
-        Some(Self::room(
-            side,
-            now.map(|n| n.0),
-            lo.0 + slash.0 + hi.0,
-            stack,
-        ))
+        let stack = Self::line_stack(fonts, size, lo.1, ink)?;
+        self.line_room = Self::room(side, now.map(|n| n.0), lo.0 + slash.0 + hi.0, stack);
+        Some(self.line_room)
     }
 
-    /// A span as columns, as wide as the widest of them, at the size
-    /// wanted or the largest at which they all fit in `most`: the skies
-    /// at the size, the figures and the labels their shares of it; each
-    /// temperature in the colour of its degree where the heatmap is on,
-    /// the week's where it is on for the days too.
+    /// A span as columns at a size, as wide as the widest of them: the
+    /// skies at the size, the figures and the labels their shares of it;
+    /// each temperature in the colour of its degree where the heatmap is
+    /// on, the week's lows and highs where it is on for the days too, the
+    /// weather now wherever it is on. Where today leads the week, today's
+    /// column takes the temperature now, large, in the room of its sky,
+    /// and the sky now stands before the columns, as high as they are.
+    /// The skies it shows go into `used`.
     #[allow(clippy::too_many_arguments)]
-    fn set_columns(
+    fn put_columns(
         &mut self,
         fonts: &Fonts,
         weather: &Weather,
-        span: Span,
-        twelve: bool,
+        said: &Said,
         heat: Option<Heat>,
-        wanted: u32,
+        size: u32,
         ink: [u8; 3],
-        most: (u32, u32),
+        used: &mut Vec<SkyKey>,
     ) -> Option<(u32, u32)> {
         const ANY: (u32, u32) = (u32::MAX, u32::MAX);
-        let entries = Self::entries(weather, span, twelve);
-        if entries.is_empty() {
-            return None;
-        }
+        let entries = &said.entries;
         let count = entries.len() as u32;
-        let heat = heat.filter(|heat| span != Span::Week || heat.days);
-        let ink_of = |temp: Option<f32>| match (heat, temp) {
+        let days_heat = heat.filter(|heat| said.span != Span::Week || heat.days);
+        let ink_of = |now: bool, temp: Option<f32>| match (if now { heat } else { days_heat }, temp)
+        {
             (Some(heat), Some(temp)) => heat.of(temp),
             _ => ink,
         };
-        let size = match &self.columns_for {
-            Some((s, e, w, m, size)) if (*s, e, *w, *m) == (span, &entries, wanted, most) => *size,
-            _ => {
-                // Measured at the size wanted, every digit an 8, the widest
-                // label or figure making every column's width.
-                let (mut width, mut label_h, mut figure_h) = (0, 0, 0);
-                for (label, parts, _, _) in &entries {
-                    let l = ui::line(
-                        fonts,
-                        TextStyle::Bold,
-                        part(wanted, LABEL),
-                        ink,
-                        &widest(label),
-                    )?;
-                    let (mut fw, mut fh) = (0, 0);
-                    for (words, _) in parts {
-                        let f = ui::line(
-                            fonts,
-                            TextStyle::Bold,
-                            part(wanted, FIGURE),
-                            ink,
-                            &widest(words),
-                        )?;
-                        fw += f.width;
-                        fh = fh.max(f.height);
-                    }
-                    width = width.max(l.width).max(fw);
-                    label_h = label_h.max(l.height);
-                    figure_h = figure_h.max(fh);
-                }
-                let room = Self::columns_room(count, wanted, label_h, figure_h, width.max(wanted));
-                let size = fitted_size(wanted, room, most);
-                self.columns_for = Some((span, entries.clone(), wanted, most, size));
-                size
-            }
-        };
         self.columns.resize_with(entries.len(), Column::default);
         let (mut width, mut label_h, mut figure_h) = (0, 0, 0);
-        for (column, (label, parts, _, _)) in self.columns.iter_mut().zip(&entries) {
+        for (column, entry) in self.columns.iter_mut().zip(entries) {
             let l = column
                 .label
-                .set(fonts, label.clone(), part(size, LABEL), ink, ANY)?;
-            column.parts.resize_with(parts.len(), Line::default);
+                .set(fonts, entry.label.clone(), part(size, LABEL), ink, ANY)?;
+            column.parts.resize_with(entry.parts.len(), Line::default);
             let (mut fw, mut fh) = (0, 0);
-            for (line, (words, temp)) in column.parts.iter_mut().zip(parts) {
-                let f = line.set(fonts, words.clone(), part(size, FIGURE), ink_of(*temp), ANY)?;
+            for (line, (words, temp)) in column.parts.iter_mut().zip(&entry.parts) {
+                let f = line.set(
+                    fonts,
+                    words.clone(),
+                    part(size, FIGURE),
+                    ink_of(entry.now, *temp),
+                    ANY,
+                )?;
                 fw += f.0;
                 fh = fh.max(f.1);
             }
@@ -2162,33 +2360,85 @@ impl ForecastLine {
             label_h = label_h.max(l.1);
             figure_h = figure_h.max(fh);
         }
+        // Where today leads, the temperature now, and no column narrower
+        // than it.
+        let lead = match (said.shape, said.now.as_ref(), weather.now) {
+            (Shape::Lead, Some(text), Some(temp)) => Some((text.clone(), temp)),
+            _ => None,
+        };
+        if let Some((text, temp)) = &lead {
+            let figure = self.now.set(
+                fonts,
+                text.clone(),
+                part(size, LEAD_FIGURE),
+                ink_of(true, Some(*temp)),
+                ANY,
+            )?;
+            width = width.max(figure.0);
+        }
         let width = width.max(size);
         // Each column's sky, hot by its own temperature (an hour's, a day's
-        // high) and heavy by its code.
-        let mut used = Vec::with_capacity(entries.len());
-        for (column, (_, parts, code, day)) in self.columns.iter_mut().zip(&entries) {
-            let temp = parts.iter().filter_map(|p| p.1).fold(f32::MIN, f32::max);
+        // high) and heavy by its code. Where today leads, its sky is the
+        // sky now, before the columns.
+        for (index, (column, entry)) in self.columns.iter_mut().zip(entries).enumerate() {
+            if lead.is_some() && index == 0 {
+                column.sky = None;
+                continue;
+            }
+            let temp = entry
+                .parts
+                .iter()
+                .filter_map(|p| p.1)
+                .fold(f32::MIN, f32::max);
             let key = Skies::key(
-                sky_of(*code),
-                *day,
+                sky_of(entry.code),
+                entry.day,
                 celsius(temp, &weather.unit),
-                *code,
+                entry.code,
                 size,
                 self.colour,
                 ink,
             );
             let sources = &self.sources;
-            self.skies.keep(key, sky_of(*code), || {
-                theme_sky(sources, &sky_names(sky_of(*code), *day, key.2, key.3), size)
+            self.skies.keep(key, sky_of(entry.code), || {
+                theme_sky(
+                    sources,
+                    &sky_names(sky_of(entry.code), entry.day, key.2, key.3),
+                    size,
+                )
             });
             column.sky = Some(key);
             used.push(key);
         }
-        self.skies.keep_only(&used);
+        self.column_side = size;
         self.column_width = width;
         self.label_height = label_h;
         self.figure_height = figure_h;
-        Some(Self::columns_room(count, size, label_h, figure_h, width))
+        let room = Self::columns_room(count, size, label_h, figure_h, width);
+        let Some((_, temp)) = lead else {
+            return Some(room);
+        };
+        let side = room.1;
+        let key = Skies::key(
+            sky_of(weather.code),
+            weather.day,
+            celsius(temp, &weather.unit),
+            weather.code,
+            side,
+            self.colour,
+            ink,
+        );
+        let sources = &self.sources;
+        self.skies.keep(key, sky_of(weather.code), || {
+            theme_sky(
+                sources,
+                &sky_names(sky_of(weather.code), weather.day, key.2, key.3),
+                side,
+            )
+        });
+        self.now_key = Some(key);
+        used.push(key);
+        Some(Self::lead_room(room, size))
     }
 
     /// How the skies are drawn from here on: moving or still, thunder
@@ -2208,6 +2458,20 @@ impl ForecastLine {
         }
     }
 
+    /// The skies on show, by the shape that stands: today's line's two,
+    /// the columns', the sky now before the week it leads, or the line's
+    /// and the columns' both.
+    fn skies_on_show(&self) -> Vec<SkyKey> {
+        let line = [self.now_key, self.day_key].into_iter().flatten();
+        let columns = self.columns.iter().filter_map(|c| c.sky);
+        match self.shape {
+            Shape::Line => line.collect(),
+            Shape::Columns => columns.collect(),
+            Shape::Lead => self.now_key.into_iter().chain(columns).collect(),
+            Shape::Stacked => line.chain(columns).collect(),
+        }
+    }
+
     /// What the moving skies on show stand at, into a stamp: each sky's
     /// frame at the moment, so a display redraws when a frame changes and
     /// not before; nothing while the skies stand still.
@@ -2215,15 +2479,7 @@ impl ForecastLine {
         if !self.motion {
             return;
         }
-        let keys = if self.spanned {
-            self.columns
-                .iter()
-                .filter_map(|c| c.sky)
-                .collect::<Vec<_>>()
-        } else {
-            [self.now_key, self.day_key].into_iter().flatten().collect()
-        };
-        for key in keys {
+        for key in self.skies_on_show() {
             self.skies.index(key, t_ms, true, self.flashes).hash(h);
         }
     }
@@ -2236,10 +2492,15 @@ impl ForecastLine {
     /// The forecast in the middle of a width, at an opacity, its skies at
     /// the frame a moment falls on.
     fn place(&self, frame: &mut Frame, x: i32, y: i32, width: u32, opacity: f32, t_ms: u64) {
-        if self.spanned {
-            self.place_columns(frame, x, y, width, opacity, t_ms);
-        } else {
-            self.place_line(frame, x, y, width, opacity, t_ms);
+        match self.shape {
+            Shape::Line => self.place_line(frame, x, y, width, opacity, t_ms),
+            Shape::Columns => self.place_columns(frame, x, y, width, opacity, t_ms),
+            Shape::Lead => self.place_lead(frame, x, y, width, opacity, t_ms),
+            Shape::Stacked => {
+                self.place_line(frame, x, y, width, opacity, t_ms);
+                let down = self.line_room.1 + Self::stack_gap(self.column_side);
+                self.place_columns(frame, x, y + down as i32, width, opacity, t_ms);
+            }
         }
     }
 
@@ -2289,6 +2550,17 @@ impl ForecastLine {
         under(frame, &captions[2], at, self.hi.room.0);
     }
 
+    /// The room the columns take as they stand.
+    fn columns_stand(&self) -> (u32, u32) {
+        Self::columns_room(
+            self.columns.len() as u32,
+            self.column_side,
+            self.label_height,
+            self.figure_height,
+            self.column_width,
+        )
+    }
+
     fn place_columns(
         &self,
         frame: &mut Frame,
@@ -2298,31 +2570,69 @@ impl ForecastLine {
         opacity: f32,
         t_ms: u64,
     ) {
-        let count = self.columns.len() as u32;
-        let Some(side) = self
-            .columns
-            .first()
-            .and_then(|c| self.sky_at(c.sky, t_ms))
-            .map(|s| s.width)
-        else {
-            return;
-        };
-        let (label_h, figure_h, column_width) =
-            (self.label_height, self.figure_height, self.column_width);
+        let total = self.columns_stand().0;
+        self.place_columns_at(
+            frame,
+            x + (width as i32 - total as i32) / 2,
+            y,
+            opacity,
+            t_ms,
+        );
+    }
+
+    /// The week led by today: the sky now before the columns, as high as
+    /// they are, then the columns.
+    fn place_lead(&self, frame: &mut Frame, x: i32, y: i32, width: u32, opacity: f32, t_ms: u64) {
+        let side = self.column_side;
+        let columns = self.columns_stand();
+        let total = Self::lead_room(columns, side).0;
+        let at = x + (width as i32 - total as i32) / 2;
+        if let Some(sky) = self.sky_at(self.now_key, t_ms) {
+            ui::blit(
+                frame,
+                sky,
+                at + (columns.1 as i32 - sky.width as i32) / 2,
+                y + (columns.1 as i32 - sky.height as i32) / 2,
+                share(opacity, 255),
+            );
+        }
+        self.place_columns_at(
+            frame,
+            at + (columns.1 + Self::lead_gap(side)) as i32,
+            y,
+            opacity,
+            t_ms,
+        );
+    }
+
+    /// The columns side by side from a place on. A column without a sky is
+    /// today's where today leads the week: the temperature now stands in
+    /// the middle of the room its sky would take.
+    fn place_columns_at(&self, frame: &mut Frame, x: i32, y: i32, opacity: f32, t_ms: u64) {
+        let side = self.column_side;
+        let (label_h, column_width) = (self.label_height, self.column_width);
         let gap = (side / 2).max(2);
         let between = (side / 8).max(2);
-        let total = Self::columns_room(count, side, label_h, figure_h, column_width).0;
-        let mut at = x + (width as i32 - total as i32) / 2;
+        let mut at = x;
         let alpha = share(opacity, 255);
-        for column in &self.columns {
+        for (index, column) in self.columns.iter().enumerate() {
             column.label.place(frame, at, y, column_width, opacity);
+            let sky_y = y + (label_h + between) as i32;
             if let Some(sky) = self.sky_at(column.sky, t_ms) {
                 ui::blit(
                     frame,
                     sky,
                     at + (column_width as i32 - sky.width as i32) / 2,
-                    y + (label_h + between) as i32,
+                    sky_y,
                     alpha,
+                );
+            } else if index == 0 && self.shape == Shape::Lead {
+                self.now.place(
+                    frame,
+                    at,
+                    sky_y + (side as i32 - self.now.room.1 as i32) / 2,
+                    column_width,
+                    opacity,
                 );
             }
             // The figure's parts side by side, the whole in the middle of the column.
@@ -2530,6 +2840,7 @@ pub fn forecast_preview(
         fonts,
         weather,
         theme.weather_span,
+        theme.weather_week_today,
         twelve,
         heat,
         size,
@@ -2814,6 +3125,7 @@ impl ClockFace {
                     view.fonts,
                     weather,
                     theme.weather_span,
+                    theme.weather_week_today,
                     twelve,
                     heat,
                     size,
@@ -3221,11 +3533,12 @@ impl Face {
             if theme.date_show {
                 format_time(&theme.date_format, tm).hash(&mut h);
             }
-            // What the forecast says, as it is drawn: the span, the skies and
-            // whole degrees, of today, of the hours and of the days.
+            // What the forecast says, as it is drawn: the span, today's
+            // place in the week, the skies and whole degrees, of today, of
+            // the hours and of the days.
             if let (true, Some(w)) = (theme.weather_show, view.input.weather.as_ref()) {
                 let whole = |t: f32| t.round() as i32;
-                theme.weather_span.hash(&mut h);
+                (theme.weather_span, theme.weather_week_today).hash(&mut h);
                 (w.code, w.day, w.today, w.now.map(whole)).hash(&mut h);
                 (whole(w.low), whole(w.high)).hash(&mut h);
                 for hour in &w.hours {
@@ -5888,7 +6201,7 @@ mod tests {
         let labels = |span: Span, twelve: bool| -> Vec<String> {
             ForecastLine::entries(&weather, span, twelve)
                 .into_iter()
-                .map(|e| e.0)
+                .map(|e| e.label)
                 .collect()
         };
         assert_eq!(
@@ -5907,7 +6220,7 @@ mod tests {
         );
         let figures: Vec<String> = ForecastLine::entries(&weather, Span::Week, false)
             .into_iter()
-            .map(|e| e.1.iter().map(|p| p.0.as_str()).collect::<String>())
+            .map(|e| e.parts.iter().map(|p| p.0.as_str()).collect::<String>())
             .collect();
         assert_eq!(figures[0], "8° / 15°");
         assert!(twelve_hour("%-I:%M %p") && twelve_hour("%l:%M"));
@@ -5936,6 +6249,200 @@ mod tests {
             (43, 32),
             "a span's figures and labels"
         );
+    }
+
+    /// A week of days and a day of hours on the forecast in hand.
+    fn forecast_with_a_week() -> Weather {
+        let mut weather = forecast();
+        weather.hours = (0..24)
+            .map(|i| overlay::face::Hour {
+                hour: (15 + i) % 24,
+                temp: 10.0 + i as f32,
+                code: 61,
+                day: (6..=19).contains(&((15 + i) % 24)),
+            })
+            .collect();
+        weather.days = (0..7)
+            .map(|i| overlay::face::Day {
+                weekday: (3 + i) % 7,
+                code: 3,
+                low: 8.0,
+                high: 15.0,
+            })
+            .collect();
+        weather
+    }
+
+    #[test]
+    fn todays_place_in_the_week_takes_the_week_and_a_reading_with_a_temperature_now() {
+        let weather = forecast_with_a_week();
+        let said = |span: Span, today: WeekToday| Said::of(&weather, span, today, false);
+        let plain = said(Span::Week, WeekToday::None);
+        assert_eq!((plain.shape, plain.entries.len()), (Shape::Columns, 7));
+        assert_eq!(
+            (plain.now.as_deref(), plain.day.as_ref()),
+            (None, None),
+            "the week alone says nothing of now"
+        );
+        // A column of its own: NOW before the seven, the sky and the
+        // temperature now, the seven as they are.
+        let column = said(Span::Week, WeekToday::Column);
+        assert_eq!((column.shape, column.entries.len()), (Shape::Columns, 8));
+        assert_eq!(
+            column.entries[0],
+            Entry {
+                label: "NOW".to_string(),
+                parts: vec![("14\u{b0}".to_string(), Some(13.6))],
+                code: 2,
+                day: true,
+                now: true,
+            }
+        );
+        assert_eq!(column.entries[1..], plain.entries[..]);
+        assert!(plain.entries.iter().all(|e| !e.now));
+        // Leading: the seven, and the temperature now for today's column.
+        let lead = said(Span::Week, WeekToday::Lead);
+        assert_eq!(
+            (lead.shape, lead.now.as_deref(), lead.day.as_ref()),
+            (Shape::Lead, Some("14\u{b0}"), None)
+        );
+        assert_eq!(lead.entries, plain.entries);
+        // A line above: today's line whole, over the seven.
+        let line = said(Span::Week, WeekToday::Line);
+        assert_eq!(line.shape, Shape::Stacked);
+        assert_eq!(
+            (line.now.as_deref(), line.day.clone()),
+            (
+                Some("14\u{b0}"),
+                Some(("9\u{b0}".to_string(), "17\u{b0}".to_string()))
+            )
+        );
+        assert_eq!(line.entries, plain.entries);
+        let places = [WeekToday::Lead, WeekToday::Column, WeekToday::Line];
+        // The place acts on the week alone: today and the hours are as
+        // they are, whatever it says.
+        for today in places {
+            assert_eq!(said(Span::Today, today), said(Span::Today, WeekToday::None));
+            assert_eq!(
+                said(Span::Hours(3), today),
+                said(Span::Hours(3), WeekToday::None)
+            );
+        }
+        assert_eq!(said(Span::Today, WeekToday::Lead).shape, Shape::Line);
+        assert_eq!(said(Span::Hours(3), WeekToday::Line).shape, Shape::Columns);
+        // With no temperature now the week stands as it is; with no days
+        // there is nothing to say, as before.
+        let mut no_now = weather.clone();
+        no_now.now = None;
+        let mut no_days = weather.clone();
+        no_days.days.clear();
+        let fonts = Fonts::default();
+        for today in places {
+            assert_eq!(
+                Said::of(&no_now, Span::Week, today, false),
+                Said::of(&no_now, Span::Week, WeekToday::None, false)
+            );
+            let none = Said::of(&no_days, Span::Week, today, false);
+            assert_eq!((none.shape, none.entries.len()), (Shape::Columns, 0));
+            let mut line = ForecastLine::default();
+            assert_eq!(
+                line.set(
+                    &fonts,
+                    &no_days,
+                    Span::Week,
+                    today,
+                    false,
+                    None,
+                    40,
+                    [255; 3],
+                    (u32::MAX, u32::MAX)
+                ),
+                None
+            );
+        }
+        // The rooms: the sky now as high as the columns with a quarter of
+        // a column's sky after it; the line over the columns with half a
+        // sky between, as wide as the wider.
+        assert_eq!(
+            ForecastLine::lead_room((1000, 96), 40),
+            (96 + 10 + 1000, 96)
+        );
+        assert_eq!(
+            ForecastLine::stacked_room((400, 67), (1000, 96), 40),
+            (1000, 67 + 20 + 96)
+        );
+        assert_eq!(
+            ForecastLine::stacked_room((1200, 67), (1000, 96), 40).0,
+            1200
+        );
+        assert_eq!(
+            part(40, LEAD_FIGURE),
+            44,
+            "the temperature now where today leads"
+        );
+    }
+
+    #[test]
+    fn the_skies_on_show_are_those_of_the_shape_that_stands() {
+        let ink = [242, 242, 245];
+        let now = Skies::key(Sky::Rain, true, 12.0, 61, 96, true, ink);
+        let day = Skies::key(Sky::Cloudy, true, 12.0, 3, 67, true, ink);
+        let friday = Skies::key(Sky::Snow, true, -3.0, 71, 40, true, ink);
+        let mut line = ForecastLine {
+            now_key: Some(now),
+            day_key: Some(day),
+            columns: vec![
+                Column::default(),
+                Column {
+                    sky: Some(friday),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+        assert_eq!(line.skies_on_show(), [now, day], "today's line");
+        line.shape = Shape::Columns;
+        assert_eq!(line.skies_on_show(), [friday]);
+        line.shape = Shape::Lead;
+        assert_eq!(
+            line.skies_on_show(),
+            [now, friday],
+            "the sky now before the week, today's column without one"
+        );
+        line.shape = Shape::Stacked;
+        assert_eq!(line.skies_on_show(), [now, day, friday]);
+        // The sky now moves the stamp where today leads the week.
+        line.shape = Shape::Lead;
+        line.skies.keep(now, Sky::Rain, || None);
+        line.drama(true, false, true);
+        let (_, ms) = icon::cycle(Sky::Rain, true, false).unwrap();
+        let stamp = |line: &ForecastLine, t: u64| {
+            let mut h = DefaultHasher::new();
+            line.stamp(t, &mut h);
+            h.finish()
+        };
+        assert_ne!(stamp(&line, 0), stamp(&line, u64::from(ms)));
+    }
+
+    #[test]
+    fn todays_place_in_the_week_is_part_of_what_is_drawn() {
+        let fonts = Fonts::default();
+        let mut with = input("stop");
+        with.weather = Some(forecast_with_a_week());
+        let stamp_of = |set: &BTreeMap<String, String>| {
+            let mut v = view(&with, &fonts, 0);
+            v.settings = set;
+            let mut face = Face::new();
+            face.advance(&v);
+            face.stamp(&v, 0, Some(&A_THURSDAY))
+        };
+        let week = settings(&[("weather.span", "week")]);
+        let none = settings(&[("weather.span", "week"), ("weather.week.today", "none")]);
+        let lead = settings(&[("weather.span", "week"), ("weather.week.today", "lead")]);
+        let line = settings(&[("weather.span", "week"), ("weather.week.today", "line")]);
+        assert_eq!(stamp_of(&week), stamp_of(&none), "unsaid is none");
+        assert_ne!(stamp_of(&week), stamp_of(&lead));
+        assert_ne!(stamp_of(&lead), stamp_of(&line));
     }
 
     #[test]

@@ -129,6 +129,30 @@ pub fn span(text: &str) -> Option<Span> {
     }
 }
 
+/// Where today's weather stands with the week's columns: nowhere but its
+/// own column unless said; leading the week, the sky now large before the
+/// columns and the temperature now where today's sky stood; a column of
+/// its own before the week's; or today's line above them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum WeekToday {
+    #[default]
+    None,
+    Lead,
+    Column,
+    Line,
+}
+
+/// Today's place with the week from its word: `none`, `lead`, `column`, `line`.
+pub fn week_today(text: &str) -> Option<WeekToday> {
+    match text.trim().to_ascii_lowercase().as_str() {
+        "none" => Some(WeekToday::None),
+        "lead" => Some(WeekToday::Lead),
+        "column" => Some(WeekToday::Column),
+        "line" => Some(WeekToday::Line),
+        _ => None,
+    }
+}
+
 /// Where an element stands inside the cells it occupies: in their middle
 /// unless said.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -301,6 +325,10 @@ pub struct Theme {
     pub weather_tint: Option<[u8; 3]>,
     /// `weather.span`: what the forecast shows, today unless said.
     pub weather_span: Span,
+    /// `weather.week.today`: where today's weather stands with the week's
+    /// columns, nowhere beyond its own column unless said. It acts on the
+    /// week alone, and where the reading holds a temperature now.
+    pub weather_week_today: WeekToday,
     /// `weather.heat`: the temperatures in the colour of their degree, from
     /// `weather.cold` at -10 °C through the forecast's ink at 12 to
     /// `weather.warm` at 30; off unless said. `weather.heat.days` colours
@@ -428,6 +456,7 @@ impl Default for Theme {
             weather_glass: 0.55,
             weather_tint: None,
             weather_span: Span::Today,
+            weather_week_today: WeekToday::None,
             weather_heat: false,
             weather_cold: [59, 139, 255],
             weather_warm: [255, 75, 43],
@@ -755,6 +784,9 @@ impl Theme {
                 "date.show" => self.date_show = switch(v).unwrap_or(self.date_show),
                 "weather.show" => self.weather_show = switch(v).unwrap_or(self.weather_show),
                 "weather.span" => self.weather_span = span(v).unwrap_or(self.weather_span),
+                "weather.week.today" => {
+                    self.weather_week_today = week_today(v).unwrap_or(self.weather_week_today)
+                }
                 "weather.heat" => self.weather_heat = switch(v).unwrap_or(self.weather_heat),
                 "weather.cold" => self.weather_cold = colour(v).unwrap_or(self.weather_cold),
                 "weather.warm" => self.weather_warm = colour(v).unwrap_or(self.weather_warm),
@@ -1138,6 +1170,7 @@ mod tests {
             "date.show",
             "weather.show",
             "weather.span",
+            "weather.week.today",
             "weather.heat",
             "weather.cold",
             "weather.warm",
@@ -1173,8 +1206,67 @@ mod tests {
         }
         assert_eq!(
             written.len(),
-            69,
+            70,
             "and nothing but what the face reads and the line for a list"
+        );
+    }
+
+    #[test]
+    fn the_forecast_takes_its_span_and_todays_place_in_the_week_by_their_words() {
+        assert_eq!(span(" Week "), Some(Span::Week));
+        assert_eq!(span("hours3"), Some(Span::Hours(3)));
+        assert_eq!(span("hourly"), None);
+        assert_eq!(week_today("none"), Some(WeekToday::None));
+        assert_eq!(week_today(" Lead "), Some(WeekToday::Lead));
+        assert_eq!(week_today("COLUMN"), Some(WeekToday::Column));
+        assert_eq!(week_today("line"), Some(WeekToday::Line));
+        assert_eq!(week_today("today"), None, "a span's word is no place");
+        assert_eq!(week_today(""), None);
+        let mut theme = Theme::default();
+        assert_eq!(
+            (theme.weather_span, theme.weather_week_today),
+            (Span::Today, WeekToday::None),
+            "today as a line, and the week as it is, unless said"
+        );
+        theme.apply(&settings(&[
+            ("weather.span", "week"),
+            ("weather.week.today", "lead"),
+        ]));
+        assert_eq!(
+            (theme.weather_span, theme.weather_week_today),
+            (Span::Week, WeekToday::Lead)
+        );
+        theme.apply(&settings(&[("weather.week.today", "first")]));
+        assert_eq!(
+            theme.weather_week_today,
+            WeekToday::Lead,
+            "a word it does not know leaves what stood"
+        );
+        theme.apply(&settings(&[("weather.week.today", "none")]));
+        assert_eq!(theme.weather_week_today, WeekToday::None);
+    }
+
+    #[test]
+    fn todays_place_in_the_week_comes_from_a_look_and_from_the_users_setting_over_it() {
+        // A look says it in its weather section; the user's setting, as the
+        // player's configuration brings it, stands over the look's.
+        let look = "[weather]\nspan = week\nweek.today = column\n";
+        let theme = Theme::layered(&[Some(look)], &BTreeMap::new());
+        assert_eq!(
+            (theme.weather_span, theme.weather_week_today),
+            (Span::Week, WeekToday::Column)
+        );
+        let said = settings(&[("weather.week.today", "line")]);
+        assert_eq!(
+            Theme::layered(&[Some(look)], &said).weather_week_today,
+            WeekToday::Line,
+            "the user's setting over the look's"
+        );
+        let said = settings(&[("weather.week.today", "first")]);
+        assert_eq!(
+            Theme::layered(&[Some(look)], &said).weather_week_today,
+            WeekToday::Column,
+            "a word it does not know leaves the look's"
         );
     }
 
