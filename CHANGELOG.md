@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.82] - 2026-12-11
+
+- Built on Glass 0.11.82, in step with it: the forecast's week view takes today's weather with it, by the look's key weather.week.today: lead sets the sky now large before the days and the temperature now in today's column, column adds a NOW column before the seven, line sets today's line above them, none leaves the week as it is and is how it comes; a reading without a temperature now leaves the week as it is; the Manager's Forecast section has the choice
+
 ## [0.11.81] - 2026-12-11
 
 - Built on Glass 0.11.81, in step with it: the status sheet names the forecast's hours views and reads a look's own keys as the screen composes them
