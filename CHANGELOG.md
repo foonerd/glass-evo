@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.81] - 2026-12-11
+
+- Built on Glass 0.11.81, in step with it: the status sheet names the forecast's hours views and reads a look's own keys as the screen composes them
+
 ## [0.11.80] - 2026-12-07
 
 - Built on Glass 0.11.80, in step with it: the page a held finger brings on a remote offers Go full screen from a window and Leave full screen from the whole screen
