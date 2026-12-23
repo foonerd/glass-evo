@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.85] - 2026-12-23
+
+- Built on Glass 0.11.85, in step with it: a remote left running while its player is off goes on drawing: it tried for the player on the loop that draws and stood still most of every second, a clock with seconds jumping; the link is now tried beside the drawing
+
 ## [0.11.84] - 2026-12-23
 
 - Built on Glass 0.11.84, in step with it: a browser view no longer stops when the display writes to its log: the face on the Face tab and in Anymote stays at a forecast reading's end, where 0.11.83 stopped it; the release build refuses a browser module that can reach the system clock
