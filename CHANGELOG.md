@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.86] - 2026-12-23
+
+- Built on Glass 0.11.86, in step with it: a remote notices that its player went without a word (switched off at the wall, a cable pulled) and follows it when it is back: the link now checks that its other end is still there, and the player lets go of a remote that went the same way
+
 ## [0.11.85] - 2026-12-23
 
 - Built on Glass 0.11.85, in step with it: a remote left running while its player is off goes on drawing: it tried for the player on the loop that draws and stood still most of every second, a clock with seconds jumping; the link is now tried beside the drawing
