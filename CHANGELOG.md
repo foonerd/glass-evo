@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.89] - 2026-12-23
+
+- Built on Glass 0.11.89, in step with it: all of 0.11.88, whose Glass half was not published (Play here follows a player that goes and comes back, the player lets go of a listener that went without a word, a listener turned away by a full player says so and asks less often), and Glass's release check no longer depends on how long the build machine has been up
+
 ## [0.11.88] - 2026-12-23
 
 - Built on Glass 0.11.88, in step with it: Play here follows a player that was switched off, restarted or lost its power, on Anymote, the Manager's Face tab and a remote display; the player lets go of a listener that went without a word; and a listener turned away by a player that has its eight says so and asks again at longer waits
