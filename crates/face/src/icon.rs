@@ -47,9 +47,11 @@ pub enum Icon {
     Headphones,
     /// Lucide's `globe`: the player's own page in the machine's browser.
     Globe,
+    /// Lucide's `unplug`: the host has no link to its player.
+    Away,
 }
 
-const ICONS: [Icon; 24] = [
+const ICONS: [Icon; 25] = [
     Icon::Previous,
     Icon::Play,
     Icon::Pause,
@@ -74,6 +76,7 @@ const ICONS: [Icon; 24] = [
     Icon::Themes,
     Icon::Headphones,
     Icon::Globe,
+    Icon::Away,
 ];
 
 use crate::lucide::{self, Shape};
@@ -306,7 +309,8 @@ fn distance(icon: Icon, p: Point) -> f32 {
         | Icon::Power
         | Icon::Themes
         | Icon::Headphones
-        | Icon::Globe => lucide_distance(&flatten(lucide_shapes(icon).unwrap_or(&[])), p),
+        | Icon::Globe
+        | Icon::Away => lucide_distance(&flatten(lucide_shapes(icon).unwrap_or(&[])), p),
     }
 }
 
@@ -326,6 +330,7 @@ fn lucide_shapes(icon: Icon) -> Option<&'static [Shape]> {
         Icon::Themes => Some(lucide::LAYOUT_GRID),
         Icon::Headphones => Some(lucide::HEADPHONES),
         Icon::Globe => Some(lucide::GLOBE),
+        Icon::Away => Some(lucide::UNPLUG),
         _ => None,
     }
 }

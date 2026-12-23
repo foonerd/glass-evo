@@ -632,7 +632,9 @@ pub fn tile_label(tile: Tile, meta: &Metadata, play_here_on: bool, arrows: Arrow
 /// Whether the bar is on the glass, and how much of it: playing, it is
 /// hidden until a touch and leaves by itself; not playing, it stays,
 /// unless the look says the bar leaves the idle screen too, when it goes
-/// the same way. Times are the display's clock in milliseconds.
+/// the same way. Where the host has no link to its player the bar is not
+/// to be had at all, by time or by touch, until it has one again. Times
+/// are the display's clock in milliseconds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Presence {
     visible: bool,
@@ -642,6 +644,11 @@ pub struct Presence {
     playing: bool,
     /// The look's word: the bar leaves while the player stands still too.
     idle_leaves: bool,
+    /// The host's word: it has no link to its player.
+    away: bool,
+    /// Whether a frame was ever counted: a bar never yet shown has nothing
+    /// to fade.
+    seen: bool,
 }
 
 impl Presence {
@@ -654,6 +661,31 @@ impl Presence {
             leave_at: None,
             playing: false,
             idle_leaves: false,
+            away: false,
+            seen: false,
+        }
+    }
+
+    /// Every frame, before `tick`: the host's word on its link to the
+    /// player. Without one the bar goes, fading where it stood and at once
+    /// on a face that starts so, and no touch brings it. With the link
+    /// back a bar that stays comes back by itself; one that leaves waits
+    /// for a touch, as ever.
+    pub fn link(&mut self, away: bool, now: u64) {
+        if away == self.away {
+            return;
+        }
+        self.away = away;
+        if away {
+            self.leave_at = None;
+            if self.seen {
+                self.set(false, now);
+            } else {
+                self.visible = false;
+                self.changed_at = None;
+            }
+        } else if !self.leaves() {
+            self.set(true, now);
         }
     }
 
@@ -678,11 +710,17 @@ impl Presence {
     /// Every frame: the bar becoming one that leaves (playback beginning,
     /// or the look saying the idle screen loses it too) sends it away
     /// after a moment; becoming one that stays brings it back; a linger
-    /// that ran out sends it away.
+    /// that ran out sends it away. Without a link to the player none of
+    /// that moves the bar: what the player does is noted for when the link
+    /// is back.
     pub fn tick(&mut self, now: u64, playing: bool, idle_leaves: bool) {
+        self.seen = true;
         let was = self.leaves();
         self.playing = playing;
         self.idle_leaves = idle_leaves;
+        if self.away {
+            return;
+        }
         let leaves = self.leaves();
         if leaves != was {
             if leaves {
@@ -704,15 +742,16 @@ impl Presence {
 
     /// A touch on the bar keeps it a while longer.
     pub fn kept(&mut self, now: u64) {
-        if self.leaves() {
+        if self.leaves() && !self.away {
             self.leave_at = Some(now + LINGER_MS);
         }
     }
 
     /// A touch on the picture away from the bar: brings the bar when it is
     /// away, sends it away when it is there and it is one that leaves.
+    /// Nothing without a link to the player.
     pub fn touched(&mut self, now: u64) {
-        if !self.leaves() {
+        if !self.leaves() || self.away {
             return;
         }
         if self.visible {
@@ -1458,6 +1497,26 @@ fn verbose() -> bool {
     std::env::var("GLASS_LOG")
         .map(|v| v.contains("verbose"))
         .unwrap_or(false)
+}
+
+/// How much of the buttons' ink the mark of a player that is away shows
+/// in: there to be read, and quieter than a control.
+const AWAY_MARK: f32 = 0.6;
+
+/// Where the mark of a player that is away stands: the last of the bar's
+/// cells, at the foot's right end, where More stands while the player is
+/// there; the same place on a look that shows no bar. Moved with the idle
+/// pieces by the look's burn-in guard, since it may stand for a night.
+fn away_mark_rect(view: &View, theme: &Theme) -> (i32, i32, u32, u32) {
+    let bar = Bar::measured(view.width, view.height, view.scale, theme.measure_bar);
+    let (x, y, w, h) = bar.button_rect(BUTTONS.len() - 1);
+    let (dx, dy) = guard_shift(
+        theme.idle_guard,
+        theme.idle_guard_px,
+        theme.idle_guard_every,
+        view.now_ms,
+    );
+    (x + dx, y + dy, w, h)
 }
 
 /// An icon in the middle of a rectangle.
@@ -3291,6 +3350,13 @@ impl Face {
         // not come up for it, and the clock does not show.
         let playing = self.playing.settle(now, meta);
         let idle_leaves = self.tokens(view).theme.buttons_idle_leaves;
+        // The host has no link to its player: nothing that commands the
+        // player is offered. Its pages shut at once, a press under way is
+        // let go, and the bar goes; the mark says why.
+        if view.input.away {
+            self.let_go();
+        }
+        self.presence.link(view.input.away, now);
         // A page that stands open keeps the bar, drawn again or not: over
         // a picture that stands still the face is not drawn again, and the
         // bar would leave from under a page that then stood open unseen
@@ -3429,6 +3495,22 @@ impl Face {
         (alpha, clock, picture, dark)
     }
 
+    /// Everything that commands the player let go of: the sheet and every
+    /// page shut, no press under way. For a host that has no link to its
+    /// player.
+    fn let_go(&mut self) {
+        self.queue.close();
+        self.browse.close();
+        self.themes.close();
+        self.power.close();
+        self.play_here.close();
+        self.sheet_open = false;
+        self.pressed = None;
+        self.pressed_tile = None;
+        self.held = false;
+        self.shutting = false;
+    }
+
     /// How black the screen is at `now`, 0 to 255: going black over the
     /// fade from the moment it began, back over the fade from the moment it
     /// stopped, and 0 or 255 outside those.
@@ -3477,6 +3559,11 @@ impl Face {
         (alpha, view.width, view.height, view.scale.to_bits()).hash(&mut h);
         (self.track.look.tint, self.track.look.accent).hash(&mut h);
         self.dark.hash(&mut h);
+        // The mark of a player that is away, and where the guard has it.
+        view.input.away.hash(&mut h);
+        if let (true, Some(tokens)) = (view.input.away, self.tokens.as_ref()) {
+            away_mark_rect(view, &tokens.theme).hash(&mut h);
+        }
         // The picture for when nothing plays, where it is in hand.
         self.idle
             .frame
@@ -3573,6 +3660,7 @@ impl Overlay for Face {
             && !clock
             && !picture
             && !dark
+            && !view.input.away
             && !self.queue.open
             && !self.browse.open
             && !self.power.open
@@ -4023,6 +4111,24 @@ impl Overlay for Face {
             self.accents = Some(accents);
             drawn = true;
         }
+        // The host has no link to its player: the mark, in the buttons'
+        // ink where the bar's last cell stands, coming as the bar goes.
+        if view.input.away {
+            let rect = away_mark_rect(view, theme);
+            let size = (rect.3 / 2).max(16);
+            let icons = match self.icons.take() {
+                Some(set) if set.is(size, ink) => set,
+                _ => icon::Set::new(size, ink),
+            };
+            place(
+                frame,
+                icons.get(Icon::Away),
+                rect,
+                share(AWAY_MARK, 255 - alpha),
+            );
+            self.icons = Some(icons);
+            drawn = true;
+        }
         // On its way to black or back from it: black over everything, by
         // how far it has come.
         if black > 0 {
@@ -4065,6 +4171,12 @@ impl Overlay for Face {
                 self.presence.playing,
                 meta.status
             );
+        }
+        // The host has no link to its player: nothing here commands it,
+        // and the face takes no touch until it has one again.
+        if view.input.away {
+            self.let_go();
+            return false;
         }
         // A look that shows no buttons: the face takes no touch, the theme
         // under it does; the sheet and the lists are not to be had.
@@ -5242,6 +5354,321 @@ mod tests {
             face.presence().visible() && face.presence().alpha(23_000) == 255,
             "twenty seconds on with no touch the gallery stands, and the bar with it"
         );
+    }
+
+    /// The same, with the host's word that it has no link to its player.
+    fn away(status: &str) -> Input {
+        Input {
+            away: true,
+            ..input(status)
+        }
+    }
+
+    /// The view of an input under a look's settings.
+    fn looked<'a>(
+        input: &'a Input,
+        fonts: &'a Fonts,
+        look: &'a BTreeMap<String, String>,
+        now_ms: u64,
+    ) -> View<'a> {
+        View {
+            settings: look,
+            ..view(input, fonts, now_ms)
+        }
+    }
+
+    /// The pixels of two frames that differ, as the box around them.
+    fn differing(a: &Frame, b: &Frame) -> Option<(i32, i32, i32, i32)> {
+        let mut found: Option<(i32, i32, i32, i32)> = None;
+        for y in 0..a.height as i32 {
+            for x in 0..a.width as i32 {
+                let i = ((y as u32 * a.width + x as u32) * 4) as usize;
+                if a.rgba[i..i + 4] != b.rgba[i..i + 4] {
+                    let (l, t, r, d) = found.unwrap_or((x, y, x, y));
+                    found = Some((l.min(x), t.min(y), r.max(x), d.max(y)));
+                }
+            }
+        }
+        found
+    }
+
+    #[test]
+    fn a_face_that_starts_with_its_player_away_shows_no_bar_and_takes_no_touch() {
+        // A remote display started while its player is off: nothing plays
+        // as far as it knows, and its host says the player is away.
+        let input = away("");
+        let fonts = Fonts::default();
+        let mut frame = blank();
+        let mut face = Face::new();
+        // From the first frame no bar, not even one on its way out.
+        for now in [0, 16, 100, 1000, 60_000] {
+            assert!(
+                face.draw(&mut frame, &view(&input, &fonts, now)),
+                "the idle screen and the mark are drawn at {now}"
+            );
+            assert!(!face.presence().visible(), "at {now}");
+            assert_eq!(face.presence().alpha(now), 0, "at {now}");
+        }
+        // No touch is the face's: on every cell a bar would have, where the
+        // sheet would stand, and on the picture. Nothing is sent and
+        // nothing opens.
+        let bar = Bar::for_picture(1280, 720, 1.0);
+        let mut now = 61_000;
+        let mut spots: Vec<(i32, i32)> = (0..BUTTONS.len())
+            .map(|i| {
+                let (x, y, w, h) = bar.button_rect(i);
+                (x + w as i32 / 2, y + h as i32 / 2)
+            })
+            .collect();
+        spots.extend([(640, 300), (1200, 500), (20, 20)]);
+        for (x, y) in spots {
+            assert!(
+                !face.pointer(PointerKind::Down, x, y, &view(&input, &fonts, now)),
+                "down at {x},{y}"
+            );
+            assert!(
+                !face.pointer(PointerKind::Up, x, y, &view(&input, &fonts, now + 50)),
+                "up at {x},{y}"
+            );
+            // A finger resting where volume down would be mutes nothing.
+            face.draw(&mut frame, &view(&input, &fonts, now + 50 + HOLD_MS * 2));
+            now += 5000;
+            assert!(!face.presence().visible(), "no touch brings the bar");
+            assert!(!face.sheet_open && !face.queue.open && !face.browse.open);
+            assert!(!face.themes.open && !face.power.open && !face.play_here.open);
+        }
+        assert!(face.commands().is_empty(), "nothing was sent to a player");
+    }
+
+    #[test]
+    fn a_player_going_away_takes_the_bar_and_its_pages_and_its_return_brings_the_bar_back() {
+        let fonts = Fonts::default();
+        let mut frame = blank();
+        let mut face = Face::new();
+        let there = input("stop");
+        let gone = away("stop");
+        // The player stands still and is there: the bar, and a page open.
+        face.draw(&mut frame, &view(&there, &fonts, 0));
+        assert!(face.presence().visible());
+        let bar = Bar::for_picture(1280, 720, 1.0);
+        let (x, y, w, h) = bar.button_rect(BUTTONS.len() - 1);
+        let more = (x + w as i32 / 2, y + h as i32 / 2);
+        face.pointer(
+            PointerKind::Down,
+            more.0,
+            more.1,
+            &view(&there, &fonts, 100),
+        );
+        face.pointer(PointerKind::Up, more.0, more.1, &view(&there, &fonts, 150));
+        assert!(face.sheet_open, "More opened the sheet");
+        let _ = face.themes.open();
+        face.draw(&mut frame, &view(&there, &fonts, 200));
+        let _ = face.commands();
+        // The host loses its player. The pages shut at once and the bar
+        // fades from where it stood.
+        face.draw(&mut frame, &view(&gone, &fonts, 1000));
+        assert!(!face.sheet_open && !face.themes.open, "shut at once");
+        assert!(!face.presence().visible());
+        let half = face.presence().alpha(1000 + FADE_MS / 2);
+        assert!(half > 0 && half < 255, "on its way out: {half}");
+        assert_eq!(face.presence().alpha(1000 + FADE_MS), 0);
+        // Hours on, nothing brought it: not the look, not a touch.
+        for now in (2000..30_000).step_by(1000) {
+            face.draw(&mut frame, &view(&gone, &fonts, now));
+        }
+        assert!(!face.pointer(
+            PointerKind::Down,
+            more.0,
+            more.1,
+            &view(&gone, &fonts, 30_000)
+        ));
+        assert!(!face.pointer(
+            PointerKind::Up,
+            more.0,
+            more.1,
+            &view(&gone, &fonts, 30_050)
+        ));
+        assert_eq!(face.presence().alpha(31_000), 0);
+        assert!(face.commands().is_empty());
+        // The player is back and stands still: the bar comes by itself.
+        face.draw(&mut frame, &view(&there, &fonts, 40_000));
+        assert!(face.presence().visible());
+        assert_eq!(face.presence().alpha(40_000 + FADE_MS), 255);
+        // And takes a touch again.
+        assert!(face.pointer(
+            PointerKind::Down,
+            more.0,
+            more.1,
+            &view(&there, &fonts, 41_000)
+        ));
+        assert!(face.pointer(
+            PointerKind::Up,
+            more.0,
+            more.1,
+            &view(&there, &fonts, 41_050)
+        ));
+        assert!(face.sheet_open);
+
+        // A player that comes back playing: the bar waits for a touch, as
+        // it does while music plays.
+        let mut face = Face::new();
+        let playing = input("play");
+        face.draw(&mut frame, &view(&gone, &fonts, 0));
+        face.draw(&mut frame, &view(&gone, &fonts, 5000));
+        face.draw(&mut frame, &view(&playing, &fonts, 6000));
+        face.draw(&mut frame, &view(&playing, &fonts, 12_000));
+        assert!(!face.presence().visible(), "playing: no bar until a touch");
+        face.pointer(PointerKind::Down, 384, 300, &view(&playing, &fonts, 12_000));
+        face.pointer(PointerKind::Up, 384, 300, &view(&playing, &fonts, 12_050));
+        assert!(face.presence().visible(), "a touch brings it, as ever");
+    }
+
+    #[test]
+    fn the_mark_of_a_player_away_stands_in_the_bars_last_cell_and_nowhere_else() {
+        let fonts = Fonts::default();
+        // A look whose bar leaves the idle screen, so that with the player
+        // there and with it away the bar is gone alike; a clock that says
+        // the same whatever the hour.
+        let look = settings(&[
+            ("buttons.idle", "leave"),
+            ("clock.format", "standing"),
+            ("date.show", "off"),
+        ]);
+        let there = input("stop");
+        let gone = away("stop");
+        let draw = |input: &Input| {
+            let mut face = Face::new();
+            let mut frame = blank();
+            for now in [0, 3000, 6000] {
+                frame = blank();
+                face.draw(&mut frame, &looked(input, &fonts, &look, now));
+            }
+            assert_eq!(face.presence().alpha(6000), 0, "the bar is gone");
+            frame
+        };
+        let (with, without) = (draw(&gone), draw(&there));
+        let (l, t, r, d) = differing(&with, &without).expect("the mark is drawn");
+        let bar = Bar::for_picture(1280, 720, 1.0);
+        let (x, y, w, h) = bar.button_rect(BUTTONS.len() - 1);
+        assert!(
+            l >= x && t >= y && r < x + w as i32 && d < y + h as i32,
+            "the mark {l},{t} to {r},{d} lies within the bar's last cell {x},{y} {w}x{h}"
+        );
+        // In the middle of the cell, at the size of a button's icon: half
+        // the bar's height, and a fifth more for a glyph that draws out to
+        // the edge of Lucide's grid, as this one does.
+        let size = (h / 2) as i32 * 6 / 5;
+        assert!(
+            r - l < size && d - t < size,
+            "no larger than a button's icon of {size}: {l},{t} to {r},{d}"
+        );
+        assert!(
+            r - l > size / 2 && d - t > size / 2,
+            "and not a speck: {l},{t} to {r},{d}"
+        );
+        let (cx, cy) = ((l + r) / 2, (t + d) / 2);
+        assert!((cx - (x + w as i32 / 2)).abs() <= 2 && (cy - (y + h as i32 / 2)).abs() <= 2);
+    }
+
+    #[test]
+    fn the_mark_is_a_drawing_like_any_other_new_once_and_then_the_same() {
+        let fonts = Fonts::default();
+        // A look with nothing on its idle screen: with the player there
+        // the face covers nothing once its bar has left.
+        let look = settings(&[
+            ("buttons.idle", "leave"),
+            ("clock.show", "off"),
+            ("date.show", "off"),
+        ]);
+        let there = input("stop");
+        let gone = away("stop");
+        let here = |now_ms| looked(&there, &fonts, &look, now_ms);
+        let lost = |now_ms| looked(&gone, &fonts, &look, now_ms);
+        let mut frame = blank();
+        let mut face = Face::new();
+        face.draw(&mut frame, &here(0));
+        face.draw(&mut frame, &here(3000));
+        assert_eq!(face.covers(&here(6000)), Cover::Nothing);
+        // The player goes: the mark is something to draw, once.
+        assert_eq!(face.covers(&lost(7000)), Cover::New);
+        assert!(face.draw(&mut frame, &lost(7000)));
+        assert_eq!(face.covers(&lost(7016)), Cover::Same);
+        assert_eq!(face.covers(&lost(600_000)), Cover::Same);
+        // And back: nothing again.
+        assert_eq!(face.covers(&here(601_000)), Cover::Nothing);
+
+        // Where the look's guard moves the idle pieces, the mark moves
+        // with them: another place is another drawing.
+        let guarded = settings(&[
+            ("buttons.idle", "leave"),
+            ("clock.show", "off"),
+            ("date.show", "off"),
+            ("idle.guard", "on"),
+            ("idle.guard.px", "8"),
+            ("idle.guard.every", "1"),
+        ]);
+        let at = |now_ms| View {
+            settings: &guarded,
+            ..view(&gone, &fonts, now_ms)
+        };
+        let mut face = Face::new();
+        face.draw(&mut frame, &at(0));
+        let theme = &face.tokens(&at(0)).theme;
+        let places: std::collections::BTreeSet<_> = (0..30u64)
+            .map(|minute| away_mark_rect(&at(minute * 60_000), theme))
+            .collect();
+        assert!(
+            places.len() > 10,
+            "it does not stand still: {}",
+            places.len()
+        );
+        let home = Bar::for_picture(1280, 720, 1.0).button_rect(BUTTONS.len() - 1);
+        for (x, y, w, h) in &places {
+            assert!((x - home.0).abs() <= 8 && (y - home.1).abs() <= 8);
+            assert_eq!((*w, *h), (home.2, home.3));
+        }
+        let (a, b) = (0, 60_000);
+        assert_ne!(
+            away_mark_rect(&at(a), theme),
+            away_mark_rect(&at(b), theme),
+            "the first two steps are two places, for the check below"
+        );
+        assert!(face.draw(&mut frame, &at(a)));
+        assert_eq!(face.covers(&at(a + 16)), Cover::Same);
+        assert_eq!(face.covers(&at(b)), Cover::New, "moved by the guard");
+    }
+
+    #[test]
+    fn a_screen_gone_black_shows_no_mark_and_a_touch_wakes_it_with_the_player_away() {
+        let fonts = Fonts::default();
+        let look = settings(&[("idle.off", "1")]);
+        let gone = away("stop");
+        let at = |now_ms| View {
+            settings: &look,
+            ..view(&gone, &fonts, now_ms)
+        };
+        let mut frame = blank();
+        let mut face = Face::new();
+        face.draw(&mut frame, &at(0));
+        // Well past the look's minute and its fade: black, all of it.
+        for now in [30_000, 61_000, 90_000, 120_000] {
+            frame = blank();
+            face.draw(&mut frame, &at(now));
+        }
+        assert!(
+            frame.rgba.chunks(4).all(|p| p == [0, 0, 0, 255]),
+            "black, and no mark on it"
+        );
+        // A touch is the wake and nothing else, as with a player.
+        assert!(face.pointer(PointerKind::Down, 640, 360, &at(121_000)));
+        assert!(face.pointer(PointerKind::Up, 640, 360, &at(121_050)));
+        frame = blank();
+        face.draw(&mut frame, &at(125_000));
+        assert!(
+            frame.rgba.chunks(4).any(|p| p != [0, 0, 0, 255]),
+            "awake: the idle screen and the mark"
+        );
+        assert!(face.commands().is_empty());
     }
 
     #[test]

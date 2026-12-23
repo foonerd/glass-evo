@@ -326,6 +326,16 @@ pub const TRASH_2: &[Shape] = &[
     Shape::Line(0.0, 0.0, 0.0, 0.0),
 ];
 
+/// Lucide's `unplug`.
+pub const UNPLUG: &[Shape] = &[
+    Shape::Path("m19 5 3-3"),
+    Shape::Path("m2 22 3-3"),
+    Shape::Path("M6.3 20.3a2.4 2.4 0 0 0 3.4 0L12 18l-6-6-2.3 2.3a2.4 2.4 0 0 0 0 3.4Z"),
+    Shape::Path("M7.5 13.5 10 11"),
+    Shape::Path("M10.5 16.5 13 14"),
+    Shape::Path("m12 6 6 6 2.3-2.3a2.4 2.4 0 0 0 0-3.4l-2.6-2.6a2.4 2.4 0 0 0-3.4 0Z"),
+];
+
 /// Lucide's `usb`.
 pub const USB: &[Shape] = &[
     Shape::Circle(10.0, 7.0, 1.0),
@@ -388,6 +398,7 @@ pub const ALL: &[(&str, &[Shape])] = &[
     ("tag", TAG),
     ("thumbs-up", THUMBS_UP),
     ("trash-2", TRASH_2),
+    ("unplug", UNPLUG),
     ("usb", USB),
     ("user-round", USER_ROUND),
     ("x", X),
