@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.83] - 2026-12-23
+
+- Built on Glass 0.11.83, in step with it: a forecast ends on every screen: the display lets go of a reading at the moment the player said it ends, by its own clock, also on a remote or in a browser view whose player was switched off, and its log says once that the last reading is over; a remote says its clock when it joins, which the player holds against its own
+
 ## [0.11.82] - 2026-12-11
 
 - Built on Glass 0.11.82, in step with it: the forecast's week view takes today's weather with it, by the look's key weather.week.today: lead sets the sky now large before the days and the temperature now in today's column, column adds a NOW column before the seven, line sets today's line above them, none leaves the week as it is and is how it comes; a reading without a temperature now leaves the week as it is; the Manager's Forecast section has the choice
