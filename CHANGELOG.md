@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.90] - 2026-12-23
+
+- Built on Glass 0.11.90, in step with it: a remote started while the player is off shows the player's look from what it kept, two seconds after its start, and follows the player the moment it answers; a display whose player is away says so with a mark in the place of the bar's last control, lets go of the track and takes no touch until the player is back; a remote known to its player by a name no longer stands at its start for as long as the system looks the name up
+
 ## [0.11.89] - 2026-12-23
 
 - Built on Glass 0.11.89, in step with it: all of 0.11.88, whose Glass half was not published (Play here follows a player that goes and comes back, the player lets go of a listener that went without a word, a listener turned away by a full player says so and asks less often), and Glass's release check no longer depends on how long the build machine has been up
