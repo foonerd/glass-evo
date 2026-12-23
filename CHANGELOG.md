@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.87] - 2026-12-23
+
+- Built on Glass 0.11.87, in step with it: Anymote and the Manager's Face tab notice that the player went without a word (switched off at the wall, a cable pulled) and follow it when it is back, and the player lets go of a page that takes nothing of what it sends
+
 ## [0.11.86] - 2026-12-23
 
 - Built on Glass 0.11.86, in step with it: a remote notices that its player went without a word (switched off at the wall, a cable pulled) and follows it when it is back: the link now checks that its other end is still there, and the player lets go of a remote that went the same way
