@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.11.92] - 2026-12-23
+
+- Built on Glass 0.11.92, in step with it: a remote started while the player is off shows the forecast the player last gave, for as long as that reading holds, and none after its end until the player answers; the remote's settings page says which in a Forecast row while the player is away
+
 ## [0.11.91] - 2026-12-23
 
 - Built on Glass 0.11.91, in step with it: Glass names the right cause when one of Volumio's own outputs (its Play here in a browser, a Cast or Sonos speaker, a multiroom group) is on and takes the sound above the tap: the Status tab and Find a problem say so and where to turn it off, where they told the user to restart the player
