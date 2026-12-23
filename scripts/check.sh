@@ -15,6 +15,10 @@ echo "check: browser module"
 # The face and its module for a browser, linted and built for their target.
 cargo clippy -p face -p glass-evo-face --target wasm32-unknown-unknown --locked -- -D warnings
 cargo build -p glass-evo-face --profile face --target wasm32-unknown-unknown --locked
+# A module that can reach the system clock is refused: a browser has none
+# to give, and the module stops where it asks (scripts/face-module-gate.sh,
+# Glass's own, the same file).
+sh scripts/face-module-gate.sh target/wasm32-unknown-unknown/face/glass_evo_face.wasm
 
 echo "check: tests"
 cargo test --workspace --locked
