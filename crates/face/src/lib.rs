@@ -6130,6 +6130,8 @@ mod tests {
             high: 17.2,
             rain: Some(64),
             at: 1_760_000_000,
+            // What else a reading says is not the face's to draw.
+            ..Default::default()
         }
     }
 
