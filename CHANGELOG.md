@@ -2,6 +2,10 @@
 
 All notable changes to glass-evo are recorded here. The format follows Keep a Changelog; versions follow Semantic Versioning.
 
+## [0.12.0] - 2026-12-24
+
+- Built on Glass 0.12.0, in step with it: Evergreen, the milestone: Glass and glass-evo have reached full maturity, and this release gives that state its own number; nothing in what the face does has changed since 0.11.92, and for a player on 0.11.82, the public release before this one, it brings a display that says when its player is away, a remote that shows the player's look and its last forecast while the player is off, and a forecast that knows its end
+
 ## [0.11.92] - 2026-12-23
 
 - Built on Glass 0.11.92, in step with it: a remote started while the player is off shows the forecast the player last gave, for as long as that reading holds, and none after its end until the player answers; the remote's settings page says which in a Forecast row while the player is away
